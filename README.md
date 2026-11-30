@@ -1,6 +1,6 @@
-# NusantaraPOS — Multi-Outlet POS & RBAC
+# Kodpen Coffee — Multi-Outlet POS & RBAC
 
-Sistem Kasir (Point of Sale) modern, ringan, dan dioptimalkan khusus untuk deployment Vercel dengan database Supabase Free Tier.
+Sistem Kasir (Point of Sale) modern, ultra-ringan untuk Kodpen Coffee, dioptimalkan khusus untuk deployment Vercel dengan database Supabase Free Tier tanpa menghabiskan kuota.
 
 ## Fitur Utama
 - **Multi-Outlet RBAC**: Akses kasir terkunci per cabang, Superadmin dapat mengelola seluruh cabang.

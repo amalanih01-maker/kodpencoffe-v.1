@@ -345,17 +345,90 @@ export default function POSPage() {
         const { data, error } = await client.rpc('process_pos_transaction', { payload });
         if (error) throw error;
         finalizeCheckout(data.transactionId, payload);
-        showToast('Transaksi berhasil diproses ke Supabase Cloud!', 'success');
+        showToast('Transaksi berhasil dicatat ke Supabase Cloud!', 'success');
         return;
       } catch (err: any) {
-        showToast('Gagal memproses ke Supabase: ' + err.message, 'error');
+        console.warn('RPC process_pos_transaction error, attempting direct table insert:', err);
+        try {
+          const directTxId = `TRX-${Date.now()}`;
+          const { error: txErr } = await client.from('transactions').insert({
+            id: directTxId,
+            outlet_id: activeOutletId,
+            cashier_id: currentUser.id,
+            cashier_name: currentUser.name,
+            subtotal,
+            tax,
+            total,
+            method: paymentMethod,
+            paid: paymentMethod === 'Tunai' ? cashReceived : total,
+            change,
+            items: cart,
+            created_at: new Date().toISOString()
+          });
+
+          if (!txErr) {
+            for (const it of cart) {
+              await client.from('transaction_items').insert({
+                transaction_id: directTxId,
+                product_id: it.productId,
+                product_name: it.name,
+                price: it.price,
+                qty: it.qty,
+                subtotal: it.price * it.qty
+              });
+            }
+            finalizeCheckout(directTxId, payload);
+            showToast('Transaksi berhasil disimpan ke Supabase!', 'success');
+            return;
+          }
+        } catch (directErr: any) {
+          console.error('Direct insert error:', directErr);
+        }
+        showToast('Gagal memproses ke Supabase: ' + err.message, 'warning');
       }
     }
 
     // Fallback: Local
     const localTxId = `TRX-${Date.now()}`;
     finalizeCheckout(localTxId, payload);
-    showToast('Transaksi berhasil (Lokal)!', 'success');
+    showToast('Transaksi berhasil dicatat (Mode Lokal)!', 'info');
+  };
+
+  // Sync any offline / local transactions to Supabase
+  const syncLocalTransactionsToSupabase = async () => {
+    const client = getSupabaseClient();
+    if (!client) {
+      showToast('Koneksi Supabase belum terpasang. Silakan masukkan Project URL & Anon Key!', 'warning');
+      setActiveModal('modal-supabase');
+      return;
+    }
+
+    try {
+      let syncedCount = 0;
+      for (const tx of transactions) {
+        const { error } = await client.from('transactions').upsert({
+          id: tx.id,
+          outlet_id: tx.outletId || tx.outlet_id || 'OUTLET_1',
+          cashier_id: tx.cashierId || tx.cashier_id || 'USR_1',
+          cashier_name: tx.cashierName || tx.cashier_name || 'Kasir',
+          subtotal: Number(tx.subtotal) || 0,
+          tax: Number(tx.tax) || 0,
+          total: Number(tx.total) || 0,
+          method: tx.method || 'Tunai',
+          paid: Number(tx.paid) || Number(tx.total) || 0,
+          change: Number(tx.change) || 0,
+          items: tx.items || [],
+          created_at: tx.timestamp || tx.created_at || new Date().toISOString()
+        }, { onConflict: 'id' });
+
+        if (!error) syncedCount++;
+      }
+
+      showToast(`Berhasil menyinkronkan ${syncedCount} transaksi ke Supabase Cloud!`, 'success');
+      syncFromSupabase(false);
+    } catch (err: any) {
+      showToast('Gagal sinkronisasi transaksi: ' + err.message, 'error');
+    }
   };
 
   const finalizeCheckout = (txId: string, payload: any) => {
@@ -639,7 +712,7 @@ export default function POSPage() {
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/15 backdrop-blur-sm mb-3">
               <Store className="w-7 h-7 text-white" />
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight">NusantaraPOS</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight">Kodpen Coffee</h1>
             <p className="text-indigo-100 text-xs mt-1 font-medium">Sistem Kasir Multi-Outlet & RBAC (Next.js & Supabase)</p>
           </div>
 
@@ -768,7 +841,7 @@ export default function POSPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-slate-900 text-base tracking-tight">NusantaraPOS</span>
+                <span className="font-bold text-slate-900 text-base tracking-tight">Kodpen Coffee</span>
                 <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
                   {currentRoute === 'admin' ? 'Semua Outlet (3 Cabang)' : currentOutlet.name}
                 </span>
@@ -1101,8 +1174,21 @@ export default function POSPage() {
                   </div>
 
                   <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-                    <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
-                      <h3 className="font-bold text-slate-900 text-base">Riwayat Transaksi Lintas Outlet</h3>
+                    <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                      <div>
+                        <h3 className="font-bold text-slate-900 text-base">Riwayat Transaksi Lintas Outlet</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">Semua transaksi kasir tersimpan dan tercatat realtime</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={syncLocalTransactionsToSupabase}
+                          className="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition flex items-center gap-1.5 border border-indigo-200 shadow-2xs"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Sinkronkan ke Supabase</span>
+                        </button>
+                      </div>
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse text-xs">
@@ -1685,7 +1771,7 @@ export default function POSPage() {
           <div className="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 overflow-hidden">
             <div id="printable-receipt" className="p-6 bg-white text-slate-800 font-mono text-xs space-y-4">
               <div className="text-center border-b border-dashed border-slate-300 pb-3">
-                <h4 className="font-bold text-base text-slate-900 tracking-tight font-sans">NusantaraPOS</h4>
+                <h4 className="font-bold text-base text-slate-900 tracking-tight font-sans">Kodpen Coffee</h4>
                 <p className="font-bold text-slate-700 mt-0.5">{outlets.find(o => o.id === (activeReceiptTx.outletId || activeReceiptTx.outlet_id))?.name}</p>
                 <p className="text-[11px] text-slate-500">Jl. Jend. Sudirman No. 10</p>
               </div>

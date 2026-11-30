@@ -16,7 +16,7 @@ export function getSupabaseClient(): SupabaseClient | null {
 
   // 2. Check localStorage in browser
   if (typeof window !== 'undefined') {
-    const saved = localStorage.getItem('NUSANTARA_SB_CONFIG');
+    const saved = localStorage.getItem('KODPEN_SB_CONFIG') || localStorage.getItem('NUSANTARA_SB_CONFIG');
     if (saved) {
       try {
         const { url, key } = JSON.parse(saved);
@@ -36,6 +36,7 @@ export function getSupabaseClient(): SupabaseClient | null {
 export function setSupabaseConfig(url: string, key: string): SupabaseClient {
   clientInstance = createClient(url, key);
   if (typeof window !== 'undefined') {
+    localStorage.setItem('KODPEN_SB_CONFIG', JSON.stringify({ url, key }));
     localStorage.setItem('NUSANTARA_SB_CONFIG', JSON.stringify({ url, key }));
   }
   return clientInstance;
@@ -44,6 +45,7 @@ export function setSupabaseConfig(url: string, key: string): SupabaseClient {
 export function clearSupabaseConfig(): void {
   clientInstance = null;
   if (typeof window !== 'undefined') {
+    localStorage.removeItem('KODPEN_SB_CONFIG');
     localStorage.removeItem('NUSANTARA_SB_CONFIG');
   }
 }

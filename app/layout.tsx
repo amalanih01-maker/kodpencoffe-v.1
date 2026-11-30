@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'NusantaraPOS — Sistem Kasir Multi-Outlet & RBAC',
-  description: 'Sistem Kasir (Point of Sale) modern, ringan, hemat limit database Supabase.',
+  title: 'Kodpen Coffee — Sistem Kasir Multi-Outlet & RBAC',
+  description: 'Sistem Kasir (Point of Sale) modern Kodpen Coffee, ringan, hemat limit database Supabase.',
 };
 
 export default function RootLayout({

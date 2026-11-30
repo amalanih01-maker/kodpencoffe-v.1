@@ -52,6 +52,7 @@ export interface Transaction {
   outletId: string;
   outlet_id?: string;
   cashierId: string;
+  cashier_id?: string;
   cashierName: string;
   cashier_name?: string;
   subtotal: number;
