@@ -1,0 +1,76 @@
+export type Role = 'SUPERADMIN' | 'KASIR';
+
+export interface Outlet {
+  id: string;
+  code: string;
+  name: string;
+  address: string;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  username: string;
+  password?: string;
+  role: Role;
+  outlet_id: string | null;
+  active: boolean;
+}
+
+export interface RecipeItem {
+  ingredientId: string;
+  qty: number;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  category: string;
+  price: number;
+  image: string;
+  recipe: RecipeItem[];
+  active: boolean;
+}
+
+export interface Ingredient {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  min_stock: number;
+}
+
+export interface CartItem {
+  productId: string;
+  name: string;
+  price: number;
+  qty: number;
+}
+
+export interface Transaction {
+  id: string;
+  outletId: string;
+  outlet_id?: string;
+  cashierId: string;
+  cashierName: string;
+  cashier_name?: string;
+  subtotal: number;
+  tax: number;
+  total: number;
+  method: string;
+  paid: number;
+  change: number;
+  items: CartItem[];
+  timestamp?: string;
+  created_at?: string;
+}
+
+export interface IngredientLog {
+  id: string;
+  timestamp: string;
+  outletId: string;
+  ingredientName: string;
+  type: string;
+  delta: string;
+  note: string;
+}
