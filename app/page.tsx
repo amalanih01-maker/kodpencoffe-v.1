@@ -73,6 +73,12 @@ export default function POSPage() {
   const [activeOutletId, setActiveOutletId] = useState<string>('OUTLET_1');
   const [currentRoute, setCurrentRoute] = useState<'pos' | 'admin'>('pos');
   const [adminTab, setAdminTab] = useState<'transactions' | 'stocks' | 'ingredients' | 'products' | 'users'>('transactions');
+  const switchAdminTab = (tab: 'transactions' | 'stocks' | 'ingredients' | 'products' | 'users') => {
+    setAdminTab(tab);
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('KODPEN_ADMIN_TAB', tab);
+    }
+  };
 
   // State: POS Cart & Filters
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
@@ -137,23 +143,23 @@ export default function POSPage() {
 
   // Initialize Data from LocalStorage / Supabase
   useEffect(() => {
-    const savedCache = localStorage.getItem('NUSANTARA_POS_DATA_CACHE');
+    const savedCache = localStorage.getItem('KODPEN_POS_DATA_CACHE') || localStorage.getItem('NUSANTARA_POS_DATA_CACHE');
     if (savedCache) {
       try {
         const parsed = JSON.parse(savedCache);
-        if (parsed.users) setUsers(parsed.users);
-        if (parsed.products) setProducts(parsed.products);
-        if (parsed.ingredients) setIngredients(parsed.ingredients);
+        if (parsed.users && parsed.users.length) setUsers(parsed.users);
+        if (parsed.products && parsed.products.length) setProducts(parsed.products);
+        if (parsed.ingredients && parsed.ingredients.length) setIngredients(parsed.ingredients);
         if (parsed.stocks) setStocks(parsed.stocks);
         if (parsed.ingredientStocks) setIngredientStocks(parsed.ingredientStocks);
         if (parsed.ingredientLogs) setIngredientLogs(parsed.ingredientLogs);
-        if (parsed.transactions) setTransactions(parsed.transactions);
+        if (parsed.transactions && parsed.transactions.length) setTransactions(parsed.transactions);
       } catch (e) {
         console.error(e);
       }
     }
 
-    const savedSession = sessionStorage.getItem('NUSANTARA_POS_AUTH_SESSION');
+    const savedSession = sessionStorage.getItem('KODPEN_POS_AUTH_SESSION') || sessionStorage.getItem('NUSANTARA_POS_AUTH_SESSION');
     if (savedSession) {
       try {
         const u = JSON.parse(savedSession);
@@ -163,6 +169,9 @@ export default function POSPage() {
       } catch (e) {}
     }
 
+    const savedTab = sessionStorage.getItem('KODPEN_ADMIN_TAB') as any;
+    if (savedTab) setAdminTab(savedTab);
+
     const client = getSupabaseClient();
     if (client) {
       setIsCloudDb(true);
@@ -170,8 +179,14 @@ export default function POSPage() {
     }
   }, []);
 
-  // Sync Data to LocalStorage
-  const saveStateLocally = () => {
+  // Sync Data to LocalStorage (with optional immediate overrides)
+  const saveStateLocally = (overrides?: any) => {
+    const saved = localStorage.getItem('KODPEN_POS_DATA_CACHE') || localStorage.getItem('NUSANTARA_POS_DATA_CACHE');
+    let currentSaved: any = {};
+    if (saved) {
+      try { currentSaved = JSON.parse(saved); } catch (e) {}
+    }
+
     const stateObj = {
       users,
       products,
@@ -179,8 +194,11 @@ export default function POSPage() {
       stocks,
       ingredientStocks,
       ingredientLogs,
-      transactions
+      transactions,
+      ...currentSaved,
+      ...overrides
     };
+    localStorage.setItem('KODPEN_POS_DATA_CACHE', JSON.stringify(stateObj));
     localStorage.setItem('NUSANTARA_POS_DATA_CACHE', JSON.stringify(stateObj));
   };
 
@@ -209,9 +227,8 @@ export default function POSPage() {
       if (sbUsers && sbUsers.length) setUsers(sbUsers);
       if (sbProducts && sbProducts.length) setProducts(sbProducts);
       if (sbIngredients && sbIngredients.length) setIngredients(sbIngredients);
-      if (sbTxs) setTransactions(sbTxs);
 
-      if (sbPStocks) {
+      if (sbPStocks && sbPStocks.length) {
         const pMap: Record<string, Record<string, number>> = {};
         sbPStocks.forEach((r: any) => {
           if (!pMap[r.outlet_id]) pMap[r.outlet_id] = {};
@@ -220,13 +237,69 @@ export default function POSPage() {
         setStocks(pMap);
       }
 
-      if (sbIStocks) {
+      if (sbIStocks && sbIStocks.length) {
         const iMap: Record<string, Record<string, number>> = {};
         sbIStocks.forEach((r: any) => {
           if (!iMap[r.outlet_id]) iMap[r.outlet_id] = {};
           iMap[r.outlet_id][r.ingredient_id] = Number(r.stock);
         });
         setIngredientStocks(iMap);
+      }
+
+      // Sync transactions
+      if (sbTxs && sbTxs.length > 0) {
+        const mappedTxs: Transaction[] = sbTxs.map((t: any) => ({
+          id: t.id,
+          outletId: t.outlet_id || 'OUTLET_1',
+          outlet_id: t.outlet_id || 'OUTLET_1',
+          cashierId: t.cashier_id || 'USR_1',
+          cashier_id: t.cashier_id || 'USR_1',
+          cashierName: t.cashier_name || 'Kasir',
+          cashier_name: t.cashier_name || 'Kasir',
+          subtotal: Number(t.subtotal) || 0,
+          tax: Number(t.tax) || 0,
+          total: Number(t.total) || 0,
+          method: t.method || 'Tunai',
+          paid: Number(t.paid) || Number(t.total) || 0,
+          change: Number(t.change) || 0,
+          items: t.items || [],
+          timestamp: t.created_at || new Date().toISOString(),
+          created_at: t.created_at || new Date().toISOString()
+        }));
+
+        setTransactions(prev => {
+          const idSet = new Set(mappedTxs.map(x => x.id));
+          const localOnly = prev.filter(x => !idSet.has(x.id));
+          const merged = [...mappedTxs, ...localOnly];
+          saveStateLocally({ transactions: merged });
+          return merged;
+        });
+      } else {
+        // If Supabase has 0 transactions but local has some, auto-upload to Supabase!
+        const savedCache = localStorage.getItem('KODPEN_POS_DATA_CACHE') || localStorage.getItem('NUSANTARA_POS_DATA_CACHE');
+        if (savedCache) {
+          try {
+            const parsed = JSON.parse(savedCache);
+            if (parsed.transactions && parsed.transactions.length > 0) {
+              for (const tx of parsed.transactions) {
+                await client.from('transactions').upsert({
+                  id: tx.id,
+                  outlet_id: tx.outletId || tx.outlet_id || 'OUTLET_1',
+                  cashier_id: tx.cashierId || tx.cashier_id || 'USR_1',
+                  cashier_name: tx.cashierName || tx.cashier_name || 'Kasir',
+                  subtotal: Number(tx.subtotal) || 0,
+                  tax: Number(tx.tax) || 0,
+                  total: Number(tx.total) || 0,
+                  method: tx.method || 'Tunai',
+                  paid: Number(tx.paid) || Number(tx.total) || 0,
+                  change: Number(tx.change) || 0,
+                  items: tx.items || [],
+                  created_at: tx.timestamp || tx.created_at || new Date().toISOString()
+                }, { onConflict: 'id' });
+              }
+            }
+          } catch (e) {}
+        }
       }
 
       if (notify) showToast('Data berhasil disinkronkan dari Supabase!', 'success');
@@ -459,7 +532,11 @@ export default function POSPage() {
     setCart([]);
     setActiveModal(null);
     setActiveReceiptTx(newTx);
-    saveStateLocally();
+    saveStateLocally({
+      stocks: newStocks,
+      ingredientStocks: newIStocks,
+      transactions: updatedTxs
+    });
   };
 
   // Save Stock per Outlet
@@ -1109,7 +1186,7 @@ export default function POSPage() {
                 <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">PANEL SUPERADMIN</p>
                 <button
                   type="button"
-                  onClick={() => setAdminTab('transactions')}
+                  onClick={() => switchAdminTab('transactions')}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
                     adminTab === 'transactions' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'
                   }`}
@@ -1118,7 +1195,7 @@ export default function POSPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAdminTab('stocks')}
+                  onClick={() => switchAdminTab('stocks')}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
                     adminTab === 'stocks' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'
                   }`}
@@ -1127,7 +1204,7 @@ export default function POSPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAdminTab('ingredients')}
+                  onClick={() => switchAdminTab('ingredients')}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
                     adminTab === 'ingredients' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'
                   }`}
@@ -1136,7 +1213,7 @@ export default function POSPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAdminTab('products')}
+                  onClick={() => switchAdminTab('products')}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
                     adminTab === 'products' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'
                   }`}
@@ -1145,7 +1222,7 @@ export default function POSPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAdminTab('users')}
+                  onClick={() => switchAdminTab('users')}
                   className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
                     adminTab === 'users' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'
                   }`}
