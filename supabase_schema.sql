@@ -210,7 +210,7 @@ begin
 end;
 $$;
 
--- 12. Nonaktifkan Row Level Security (RLS) agar POS Bisa Mengakses Database
+-- 12. Nonaktifkan Row Level Security (RLS) agar POS Bebas Akses (Full Speed)
 alter table outlets disable row level security;
 alter table app_users disable row level security;
 alter table products disable row level security;
@@ -220,3 +220,26 @@ alter table ingredient_stocks disable row level security;
 alter table transactions disable row level security;
 alter table transaction_items disable row level security;
 alter table ingredient_mutation_logs disable row level security;
+
+-- 13. Daftarkan Tabel ke Supabase Realtime Replication
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'transactions') then
+    alter publication supabase_realtime add table transactions;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'product_stocks') then
+    alter publication supabase_realtime add table product_stocks;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredient_stocks') then
+    alter publication supabase_realtime add table ingredient_stocks;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'products') then
+    alter publication supabase_realtime add table products;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredients') then
+    alter publication supabase_realtime add table ingredients;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'app_users') then
+    alter publication supabase_realtime add table app_users;
+  end if;
+end $$;

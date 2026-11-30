@@ -1,0 +1,953 @@
+'use client';
+
+import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
+import { 
+  Outlet, 
+  User as UserType, 
+  Role, 
+  Product, 
+  Ingredient, 
+  Transaction, 
+  CartItem, 
+  IngredientLog 
+} from '@/lib/types';
+import { 
+  SeedOutlets, 
+  SeedUsers, 
+  SeedProducts, 
+  SeedIngredients, 
+  SeedStocks, 
+  SeedIngredientStocks, 
+  SeedIngredientLogs 
+} from '@/data/seed';
+import { getSupabaseClient, setSupabaseConfig, clearSupabaseConfig } from '@/lib/supabase';
+
+export const formatRupiah = (num: number): string => {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0
+  }).format(num || 0);
+};
+
+export const formatDateTime = (iso: string): string => {
+  if (!iso) return '-';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  } catch (e) {
+    return iso;
+  }
+};
+
+interface KodpenContextType {
+  currentUser: UserType | null;
+  setCurrentUser: (u: UserType | null) => void;
+  activeOutletId: string;
+  setActiveOutletId: (id: string) => void;
+  outlets: Outlet[];
+  users: UserType[];
+  products: Product[];
+  ingredients: Ingredient[];
+  stocks: Record<string, Record<string, number>>;
+  ingredientStocks: Record<string, Record<string, number>>;
+  ingredientLogs: IngredientLog[];
+  transactions: Transaction[];
+  cart: CartItem[];
+  addToCart: (product: Product) => void;
+  updateCartQty: (productId: string, delta: number) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+  cartSubtotal: number;
+  cartTax: number;
+  cartTotal: number;
+  handleProcessCheckout: (method: 'Tunai' | 'QRIS' | 'Debit', cashReceived: number) => Promise<Transaction | null>;
+  handleSaveProduct: (data: any) => Promise<void>;
+  handleDeleteProduct: (id: string) => Promise<void>;
+  handleSaveIngredientDef: (data: any) => Promise<void>;
+  handleDeleteIngredientDef: (id: string) => Promise<void>;
+  handleAdjustProductStock: (outletId: string, productId: string, delta: number) => Promise<void>;
+  handleAdjustIngredientStock: (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => Promise<void>;
+  handleSaveUser: (data: any) => Promise<void>;
+  handleToggleUserStatus: (u: UserType) => Promise<void>;
+  handleDeleteUser: (id: string) => Promise<void>;
+  handleLogout: () => void;
+  syncFromSupabase: (showNotify?: boolean) => Promise<void>;
+  syncLocalTransactionsToSupabase: () => Promise<void>;
+  isSyncing: boolean;
+  isSupabaseConnected: boolean;
+  toast: { message: string; type: 'success' | 'warning' | 'error' | 'info' } | null;
+  showToast: (msg: string, type?: 'success' | 'warning' | 'error' | 'info') => void;
+  activeReceiptTx: Transaction | null;
+  setActiveReceiptTx: (tx: Transaction | null) => void;
+  isSupabaseModalOpen: boolean;
+  setIsSupabaseModalOpen: (open: boolean) => void;
+}
+
+const KodpenContext = createContext<KodpenContextType | undefined>(undefined);
+
+const LOCAL_STORAGE_KEY = 'KODPEN_POS_STATE_V1';
+const CURRENT_USER_KEY = 'KODPEN_CURRENT_USER';
+
+export function KodpenProvider({ children }: { children: ReactNode }) {
+  const [outlets, setOutlets] = useState<Outlet[]>(SeedOutlets);
+  const [users, setUsers] = useState<UserType[]>(SeedUsers);
+  const [products, setProducts] = useState<Product[]>(SeedProducts);
+  const [ingredients, setIngredients] = useState<Ingredient[]>(SeedIngredients);
+  const [stocks, setStocks] = useState<Record<string, Record<string, number>>>(SeedStocks);
+  const [ingredientStocks, setIngredientStocks] = useState<Record<string, Record<string, number>>>(SeedIngredientStocks);
+  const [ingredientLogs, setIngredientLogs] = useState<IngredientLog[]>(SeedIngredientLogs);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+
+  const [currentUser, setCurrentUser] = useState<UserType | null>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem(CURRENT_USER_KEY);
+      if (saved) {
+        try {
+          return JSON.parse(saved);
+        } catch (e) {}
+      }
+    }
+    return SeedUsers[0] || null;
+  });
+
+  const [activeOutletId, setActiveOutletId] = useState<string>('OUTLET_1');
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(false);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'warning' | 'error' | 'info' } | null>(null);
+  const [activeReceiptTx, setActiveReceiptTx] = useState<Transaction | null>(null);
+  const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState<boolean>(false);
+
+  const showToast = (message: string, type: 'success' | 'warning' | 'error' | 'info' = 'info') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  // 1. Initial Load from LocalStorage
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed.users) setUsers(parsed.users);
+          if (parsed.products) setProducts(parsed.products);
+          if (parsed.ingredients) setIngredients(parsed.ingredients);
+          if (parsed.stocks) setStocks(parsed.stocks);
+          if (parsed.ingredientStocks) setIngredientStocks(parsed.ingredientStocks);
+          if (parsed.ingredientLogs) setIngredientLogs(parsed.ingredientLogs);
+          if (parsed.transactions) setTransactions(parsed.transactions);
+          if (parsed.activeOutletId) setActiveOutletId(parsed.activeOutletId);
+        } catch (e) {
+          console.error('Error loading state from localStorage:', e);
+        }
+      }
+
+      // Supabase initial test
+      const client = getSupabaseClient();
+      if (client) {
+        setIsSupabaseConnected(true);
+        syncFromSupabase(false);
+      }
+    }
+  }, []);
+
+  // Sync activeOutletId when user changes
+  useEffect(() => {
+    if (currentUser && currentUser.outlet_id) {
+      setActiveOutletId(currentUser.outlet_id);
+    }
+    if (typeof window !== 'undefined') {
+      if (currentUser) {
+        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem(CURRENT_USER_KEY);
+      }
+    }
+  }, [currentUser]);
+
+  // Persist State Locally
+  const saveStateLocally = (overrides?: Partial<{
+    users: UserType[];
+    products: Product[];
+    ingredients: Ingredient[];
+    stocks: Record<string, Record<string, number>>;
+    ingredientStocks: Record<string, Record<string, number>>;
+    ingredientLogs: IngredientLog[];
+    transactions: Transaction[];
+    activeOutletId: string;
+  }>) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const stateToSave = {
+        users: overrides?.users || users,
+        products: overrides?.products || products,
+        ingredients: overrides?.ingredients || ingredients,
+        stocks: overrides?.stocks || stocks,
+        ingredientStocks: overrides?.ingredientStocks || ingredientStocks,
+        ingredientLogs: overrides?.ingredientLogs || ingredientLogs,
+        transactions: overrides?.transactions || transactions,
+        activeOutletId: overrides?.activeOutletId || activeOutletId,
+      };
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(stateToSave));
+    } catch (e) {
+      console.error('Error saving state to localStorage:', e);
+    }
+  };
+
+  // Sync from Supabase
+  const syncFromSupabase = async (showNotify: boolean = true) => {
+    const client = getSupabaseClient();
+    if (!client) {
+      setIsSupabaseConnected(false);
+      if (showNotify) showToast('Supabase belum terhubung!', 'warning');
+      return;
+    }
+
+    setIsSyncing(true);
+    try {
+      // 1. Fetch Outlets
+      const { data: sbOutlets } = await client.from('outlets').select('*');
+      if (sbOutlets && sbOutlets.length > 0) {
+        setOutlets(sbOutlets);
+      }
+
+      // 2. Fetch Users
+      const { data: sbUsers } = await client.from('app_users').select('*');
+      if (sbUsers && sbUsers.length > 0) {
+        setUsers(sbUsers);
+      }
+
+      // 3. Fetch Products
+      const { data: sbProducts } = await client.from('products').select('*');
+      if (sbProducts !== null) {
+        setProducts(sbProducts);
+      }
+
+      // 4. Fetch Ingredients
+      const { data: sbIngredients } = await client.from('ingredients').select('*');
+      if (sbIngredients !== null) {
+        setIngredients(sbIngredients);
+      }
+
+      // 5. Fetch Product Stocks
+      const { data: sbProdStocks } = await client.from('product_stocks').select('*');
+      if (sbProdStocks && sbProdStocks.length > 0) {
+        const mappedStocks: Record<string, Record<string, number>> = {
+          OUTLET_1: {}, OUTLET_2: {}, OUTLET_3: {}
+        };
+        sbProdStocks.forEach((item: any) => {
+          if (!mappedStocks[item.outlet_id]) mappedStocks[item.outlet_id] = {};
+          mappedStocks[item.outlet_id][item.product_id] = Number(item.stock) || 0;
+        });
+        setStocks(mappedStocks);
+      }
+
+      // 6. Fetch Ingredient Stocks
+      const { data: sbIngStocks } = await client.from('ingredient_stocks').select('*');
+      if (sbIngStocks && sbIngStocks.length > 0) {
+        const mappedIngStocks: Record<string, Record<string, number>> = {
+          OUTLET_1: {}, OUTLET_2: {}, OUTLET_3: {}
+        };
+        sbIngStocks.forEach((item: any) => {
+          if (!mappedIngStocks[item.outlet_id]) mappedIngStocks[item.outlet_id] = {};
+          mappedIngStocks[item.outlet_id][item.ingredient_id] = Number(item.stock) || 0;
+        });
+        setIngredientStocks(mappedIngStocks);
+      }
+
+      // 7. Fetch Mutation Logs
+      const { data: sbLogs } = await client.from('ingredient_mutation_logs').select('*').order('created_at', { ascending: false }).limit(100);
+      if (sbLogs && sbLogs.length > 0) {
+        const mappedLogs: IngredientLog[] = sbLogs.map((l: any) => ({
+          id: l.id,
+          outletId: l.outlet_id,
+          ingredientId: l.ingredient_id,
+          ingredientName: l.ingredient_name,
+          type: l.type,
+          delta: l.delta,
+          timestamp: l.created_at,
+          note: l.note || ''
+        }));
+        setIngredientLogs(mappedLogs);
+      }
+
+      // 8. Fetch Transactions
+      const { data: sbTxs } = await client.from('transactions').select('*').order('created_at', { ascending: false });
+      if (sbTxs && sbTxs.length > 0) {
+        const mappedTxs: Transaction[] = sbTxs.map((t: any) => ({
+          id: t.id,
+          outletId: t.outlet_id,
+          cashierId: t.cashier_id,
+          cashierName: t.cashier_name,
+          subtotal: Number(t.subtotal) || 0,
+          tax: Number(t.tax) || 0,
+          total: Number(t.total) || 0,
+          method: t.method || 'Tunai',
+          paid: Number(t.paid) || 0,
+          change: Number(t.change) || 0,
+          items: t.items || [],
+          timestamp: t.created_at
+        }));
+
+        setTransactions(prev => {
+          const cloudIds = new Set(mappedTxs.map(tx => tx.id));
+          const unsyncedLocal = prev.filter(tx => !cloudIds.has(tx.id));
+          return [...mappedTxs, ...unsyncedLocal];
+        });
+      }
+
+      setIsSupabaseConnected(true);
+      if (showNotify) showToast('Database Supabase berhasil disinkronkan!', 'success');
+    } catch (err: any) {
+      console.error('Supabase Sync Error:', err);
+      if (showNotify) showToast('Gagal sinkronisasi Supabase: ' + err.message, 'error');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Sync Local Transactions to Supabase
+  const syncLocalTransactionsToSupabase = async () => {
+    const client = getSupabaseClient();
+    if (!client) {
+      showToast('Supabase belum terhubung!', 'warning');
+      setIsSupabaseModalOpen(true);
+      return;
+    }
+
+    try {
+      let syncedCount = 0;
+      for (const tx of transactions) {
+        const { error } = await client.from('transactions').upsert({
+          id: tx.id,
+          outlet_id: tx.outletId || (tx as any).outlet_id || 'OUTLET_1',
+          cashier_id: tx.cashierId || (tx as any).cashier_id || 'USR_1',
+          cashier_name: tx.cashierName || (tx as any).cashier_name || 'Kasir',
+          subtotal: Number(tx.subtotal) || 0,
+          tax: Number(tx.tax) || 0,
+          total: Number(tx.total) || 0,
+          method: tx.method || 'Tunai',
+          paid: Number(tx.paid) || Number(tx.total) || 0,
+          change: Number(tx.change) || 0,
+          items: tx.items || [],
+          created_at: tx.timestamp || (tx as any).created_at || new Date().toISOString()
+        }, { onConflict: 'id' });
+
+        if (!error) {
+          syncedCount++;
+          if (tx.items && Array.isArray(tx.items)) {
+            for (const it of tx.items) {
+              try {
+                await client.from('transaction_items').insert({
+                  transaction_id: tx.id,
+                  product_id: it.productId || (it as any).product_id || '',
+                  product_name: it.name || (it as any).product_name || '',
+                  price: Number(it.price) || 0,
+                  qty: Number(it.qty) || 1,
+                  subtotal: (Number(it.price) || 0) * (Number(it.qty) || 1)
+                });
+              } catch (itemErr) {}
+            }
+          }
+        }
+      }
+
+      showToast(`Berhasil menyinkronkan ${syncedCount} transaksi ke Supabase Cloud!`, 'success');
+      syncFromSupabase(false);
+    } catch (err: any) {
+      showToast('Gagal sinkronisasi transaksi: ' + err.message, 'error');
+    }
+  };
+
+  // Cart Calculations
+  const cartSubtotal = useMemo(() => {
+    return cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+  }, [cart]);
+
+  const cartTax = useMemo(() => Math.round(cartSubtotal * 0.1), [cartSubtotal]);
+  const cartTotal = useMemo(() => cartSubtotal + cartTax, [cartSubtotal, cartTax]);
+
+  // Cart Mutators
+  const addToCart = (product: Product) => {
+    setCart(prev => {
+      const existing = prev.find(i => i.productId === product.id);
+      if (existing) {
+        return prev.map(i => i.productId === product.id ? { ...i, qty: i.qty + 1 } : i);
+      }
+      return [...prev, { productId: product.id, name: product.name, price: product.price, qty: 1 }];
+    });
+    showToast(`Ditambahkan ke keranjang: ${product.name}`, 'info');
+  };
+
+  const updateCartQty = (productId: string, delta: number) => {
+    setCart(prev => {
+      return prev.map(item => {
+        if (item.productId === productId) {
+          const newQty = item.qty + delta;
+          return newQty > 0 ? { ...item, qty: newQty } : null;
+        }
+        return item;
+      }).filter(Boolean) as CartItem[];
+    });
+  };
+
+  const removeFromCart = (productId: string) => {
+    setCart(prev => prev.filter(i => i.productId !== productId));
+  };
+
+  const clearCart = () => setCart([]);
+
+  // Calculate BOM Ingredients Requirement
+  const calculateBOMRequirement = (itemsToBuy: CartItem[]) => {
+    const required: { [ingId: string]: { ingredientId: string; name: string; qty: number; unit: string } } = {};
+    itemsToBuy.forEach(item => {
+      const prod = products.find(p => p.id === item.productId);
+      if (prod && prod.recipe) {
+        prod.recipe.forEach(r => {
+          const ing = ingredients.find(i => i.id === r.ingredientId);
+          if (ing) {
+            const totalRequired = r.qty * item.qty;
+            if (!required[r.ingredientId]) {
+              required[r.ingredientId] = {
+                ingredientId: r.ingredientId,
+                name: ing.name,
+                qty: totalRequired,
+                unit: ing.unit
+              };
+            } else {
+              required[r.ingredientId].qty += totalRequired;
+            }
+          }
+        });
+      }
+    });
+    return Object.values(required);
+  };
+
+  // Process Checkout
+  const handleProcessCheckout = async (paymentMethod: 'Tunai' | 'QRIS' | 'Debit', cashReceived: number): Promise<Transaction | null> => {
+    if (cart.length === 0) {
+      showToast('Keranjang masih kosong!', 'warning');
+      return null;
+    }
+
+    if (!currentUser) {
+      showToast('Silakan login terlebih dahulu!', 'warning');
+      return null;
+    }
+
+    const subtotal = cartSubtotal;
+    const tax = cartTax;
+    const total = cartTotal;
+
+    if (paymentMethod === 'Tunai' && cashReceived < total) {
+      showToast(`Uang tunai kurang! Minimal: ${formatRupiah(total)}`, 'warning');
+      return null;
+    }
+
+    const change = paymentMethod === 'Tunai' ? cashReceived - total : 0;
+    const requiredIngredients = calculateBOMRequirement(cart);
+
+    // Validate Ingredient Stock
+    const currentOutletIngStocks = ingredientStocks[activeOutletId] || {};
+    for (const req of requiredIngredients) {
+      const available = currentOutletIngStocks[req.ingredientId] || 0;
+      if (available < req.qty) {
+        showToast(`Stok bahan "${req.name}" di outlet ini tidak mencukupi (Tersedia: ${available} ${req.unit}, Dibutuhkan: ${req.qty} ${req.unit})`, 'error');
+        return null;
+      }
+    }
+
+    const client = getSupabaseClient();
+    const payload = {
+      outletId: activeOutletId,
+      cashierId: currentUser.id,
+      cashierName: currentUser.name,
+      subtotal,
+      tax,
+      total,
+      method: paymentMethod,
+      paid: paymentMethod === 'Tunai' ? cashReceived : total,
+      change,
+      items: cart,
+      requiredIngredients
+    };
+
+    if (client) {
+      try {
+        const { data, error } = await client.rpc('process_pos_transaction', { payload });
+        if (error) throw error;
+
+        const newTx = finalizeCheckout(data.transactionId, payload);
+        showToast('Transaksi berhasil dicatat ke Supabase Cloud!', 'success');
+        return newTx;
+      } catch (err: any) {
+        console.warn('RPC process_pos_transaction fallback:', err);
+        try {
+          const directTxId = `TRX-${Date.now()}`;
+          const { error: txErr } = await client.from('transactions').insert({
+            id: directTxId,
+            outlet_id: activeOutletId,
+            cashier_id: currentUser.id,
+            cashier_name: currentUser.name,
+            subtotal,
+            tax,
+            total,
+            method: paymentMethod,
+            paid: paymentMethod === 'Tunai' ? cashReceived : total,
+            change,
+            items: cart,
+            created_at: new Date().toISOString()
+          });
+
+          if (!txErr) {
+            for (const it of cart) {
+              await client.from('transaction_items').insert({
+                transaction_id: directTxId,
+                product_id: it.productId,
+                product_name: it.name,
+                price: it.price,
+                qty: it.qty,
+                subtotal: it.price * it.qty
+              });
+            }
+            const newTx = finalizeCheckout(directTxId, payload);
+            showToast('Transaksi berhasil disimpan ke Supabase!', 'success');
+            return newTx;
+          }
+        } catch (directErr: any) {}
+      }
+    }
+
+    // Fallback: Local
+    const localTxId = `TRX-${Date.now()}`;
+    const newTx = finalizeCheckout(localTxId, payload);
+    showToast('Transaksi berhasil dicatat (Mode Lokal)!', 'info');
+    return newTx;
+  };
+
+  const finalizeCheckout = (txId: string, payload: any): Transaction => {
+    // 1. Deduct Product Stocks
+    const newStocks = { ...stocks };
+    if (!newStocks[activeOutletId]) newStocks[activeOutletId] = {};
+    cart.forEach(item => {
+      newStocks[activeOutletId][item.productId] = Math.max(0, (newStocks[activeOutletId][item.productId] || 0) - item.qty);
+    });
+    setStocks(newStocks);
+
+    // 2. Deduct Ingredient Stocks
+    const newIStocks = { ...ingredientStocks };
+    if (!newIStocks[activeOutletId]) newIStocks[activeOutletId] = {};
+    payload.requiredIngredients.forEach((ing: any) => {
+      newIStocks[activeOutletId][ing.ingredientId] = Math.max(0, (newIStocks[activeOutletId][ing.ingredientId] || 0) - ing.qty);
+    });
+    setIngredientStocks(newIStocks);
+
+    const newTx: Transaction = {
+      id: txId,
+      ...payload,
+      timestamp: new Date().toISOString()
+    };
+    const updatedTxs = [newTx, ...transactions];
+    setTransactions(updatedTxs);
+
+    setCart([]);
+    setActiveReceiptTx(newTx);
+    saveStateLocally({
+      stocks: newStocks,
+      ingredientStocks: newIStocks,
+      transactions: updatedTxs
+    });
+    return newTx;
+  };
+
+  // Product Mutators
+  const handleSaveProduct = async (data: any) => {
+    let updatedProducts: Product[];
+    if (data.id) {
+      updatedProducts = products.map(p => p.id === data.id ? { ...p, ...data } : p);
+    } else {
+      const newProduct: Product = {
+        id: `PRD_${Date.now()}`,
+        name: data.name,
+        category: data.category,
+        price: data.price,
+        image: data.image || 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=400&q=80',
+        active: data.active ?? true,
+        recipe: data.recipe || []
+      };
+      updatedProducts = [newProduct, ...products];
+
+      // Init stocks
+      const newStocks = { ...stocks };
+      outlets.forEach(o => {
+        if (!newStocks[o.id]) newStocks[o.id] = {};
+        newStocks[o.id][newProduct.id] = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
+      });
+      setStocks(newStocks);
+    }
+    setProducts(updatedProducts);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        if (data.id) {
+          await client.from('products').update({
+            name: data.name,
+            category: data.category,
+            price: data.price,
+            image: data.image,
+            active: data.active,
+            recipe: data.recipe
+          }).eq('id', data.id);
+        } else {
+          const newProd = updatedProducts[0];
+          await client.from('products').insert(newProd);
+          for (const o of outlets) {
+            const initialQty = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
+            await client.from('product_stocks').upsert({
+              outlet_id: o.id,
+              product_id: newProd.id,
+              stock: initialQty
+            });
+          }
+        }
+      } catch (e) {}
+    }
+
+    saveStateLocally({ products: updatedProducts, stocks });
+    showToast(`Produk "${data.name}" berhasil disimpan!`, 'success');
+  };
+
+  const handleDeleteProduct = async (id: string) => {
+    const updated = products.filter(p => p.id !== id);
+    setProducts(updated);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('products').delete().eq('id', id);
+        await client.from('product_stocks').delete().eq('product_id', id);
+      } catch (e) {}
+    }
+
+    saveStateLocally({ products: updated });
+    showToast('Produk berhasil dihapus!', 'info');
+  };
+
+  // Ingredient Mutators
+  const handleSaveIngredientDef = async (data: any) => {
+    let updatedIngredients: Ingredient[];
+    if (data.id) {
+      updatedIngredients = ingredients.map(i => i.id === data.id ? { ...i, ...data } : i);
+    } else {
+      const newIng: Ingredient = {
+        id: `ING_${Date.now()}`,
+        name: data.name,
+        category: data.category,
+        unit: data.unit,
+        min_stock: data.minStock || data.min_stock || 0,
+        minStock: data.minStock || data.min_stock || 0
+      };
+      updatedIngredients = [newIng, ...ingredients];
+
+      const newIStocks = { ...ingredientStocks };
+      outlets.forEach(o => {
+        if (!newIStocks[o.id]) newIStocks[o.id] = {};
+        newIStocks[o.id][newIng.id] = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
+      });
+      setIngredientStocks(newIStocks);
+    }
+    setIngredients(updatedIngredients);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        if (data.id) {
+          await client.from('ingredients').update({
+            name: data.name,
+            category: data.category,
+            unit: data.unit,
+            min_stock: data.minStock
+          }).eq('id', data.id);
+        } else {
+          const newIng = updatedIngredients[0];
+          await client.from('ingredients').insert({
+            id: newIng.id,
+            name: newIng.name,
+            category: newIng.category,
+            unit: newIng.unit,
+            min_stock: newIng.minStock
+          });
+          for (const o of outlets) {
+            const initialQty = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
+            await client.from('ingredient_stocks').upsert({
+              outlet_id: o.id,
+              ingredient_id: newIng.id,
+              stock: initialQty
+            });
+          }
+        }
+      } catch (e) {}
+    }
+
+    saveStateLocally({ ingredients: updatedIngredients, ingredientStocks });
+    showToast(`Bahan baku "${data.name}" berhasil disimpan!`, 'success');
+  };
+
+  const handleDeleteIngredientDef = async (id: string) => {
+    const updated = ingredients.filter(i => i.id !== id);
+    setIngredients(updated);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredients').delete().eq('id', id);
+        await client.from('ingredient_stocks').delete().eq('ingredient_id', id);
+      } catch (e) {}
+    }
+
+    saveStateLocally({ ingredients: updated });
+    showToast('Bahan baku berhasil dihapus!', 'info');
+  };
+
+  // Stock Adjustments
+  const handleAdjustProductStock = async (outletId: string, productId: string, delta: number) => {
+    const newStocks = { ...stocks };
+    if (!newStocks[outletId]) newStocks[outletId] = {};
+    const current = newStocks[outletId][productId] || 0;
+    const updated = Math.max(0, current + delta);
+    newStocks[outletId][productId] = updated;
+    setStocks(newStocks);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('product_stocks').upsert({
+          outlet_id: outletId,
+          product_id: productId,
+          stock: updated
+        });
+      } catch (e) {}
+    }
+
+    saveStateLocally({ stocks: newStocks });
+    showToast(`Stok produk berhasil diperbarui jadi ${updated}!`, 'success');
+  };
+
+  const handleAdjustIngredientStock = async (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => {
+    const newIStocks = { ...ingredientStocks };
+    if (!newIStocks[outletId]) newIStocks[outletId] = {};
+    const current = newIStocks[outletId][ingredientId] || 0;
+    const updated = Math.max(0, current + delta);
+    newIStocks[outletId][ingredientId] = updated;
+    setIngredientStocks(newIStocks);
+
+    const ing = ingredients.find(i => i.id === ingredientId);
+    const newLog: IngredientLog = {
+      id: `MUT-${Date.now()}`,
+      outletId,
+      ingredientId,
+      ingredientName: ing?.name || 'Bahan',
+      type,
+      delta: `${delta > 0 ? '+' : ''}${delta} ${ing?.unit || ''}`,
+      timestamp: new Date().toISOString(),
+      note: note || '-'
+    };
+    const updatedLogs = [newLog, ...ingredientLogs];
+    setIngredientLogs(updatedLogs);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_stocks').upsert({
+          outlet_id: outletId,
+          ingredient_id: ingredientId,
+          stock: updated
+        });
+        await client.from('ingredient_mutation_logs').insert({
+          id: newLog.id,
+          outlet_id: outletId,
+          ingredient_id: ingredientId,
+          ingredient_name: newLog.ingredientName,
+          type: newLog.type,
+          delta: newLog.delta,
+          note: newLog.note,
+          created_at: newLog.timestamp
+        });
+      } catch (e) {}
+    }
+
+    saveStateLocally({ ingredientStocks: newIStocks, ingredientLogs: updatedLogs });
+    showToast(`Stok bahan "${ing?.name}" berhasil disesuaikan!`, 'success');
+  };
+
+  // User Mutators
+  const handleSaveUser = async (data: any) => {
+    let updatedUsers: UserType[];
+    if (data.id) {
+      updatedUsers = users.map(u => {
+        if (u.id === data.id) {
+          return {
+            ...u,
+            name: data.name,
+            username: data.username,
+            role: data.role,
+            outlet_id: data.role === 'SUPERADMIN' ? null : data.outlet_id,
+            active: data.active,
+            ...(data.password ? { password: data.password } : {})
+          };
+        }
+        return u;
+      });
+    } else {
+      const newUser: UserType = {
+        id: `USR_${Date.now()}`,
+        name: data.name,
+        username: data.username,
+        password: data.password || '123456',
+        role: data.role,
+        outlet_id: data.role === 'SUPERADMIN' ? null : data.outlet_id,
+        active: data.active
+      };
+      updatedUsers = [...users, newUser];
+    }
+    setUsers(updatedUsers);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        if (data.id) {
+          const updatePayload: any = {
+            name: data.name,
+            username: data.username,
+            role: data.role,
+            outlet_id: data.role === 'SUPERADMIN' ? null : data.outlet_id,
+            active: data.active
+          };
+          if (data.password) updatePayload.password = data.password;
+          await client.from('app_users').update(updatePayload).eq('id', data.id);
+        } else {
+          await client.from('app_users').insert(updatedUsers[updatedUsers.length - 1]);
+        }
+      } catch (e) {}
+    }
+
+    saveStateLocally({ users: updatedUsers });
+    showToast(`User "${data.name}" berhasil disimpan!`, 'success');
+  };
+
+  const handleToggleUserStatus = async (userToToggle: UserType) => {
+    if (currentUser?.id === userToToggle.id) {
+      showToast('Tidak dapat menonaktifkan akun sendiri!', 'warning');
+      return;
+    }
+    const updatedActive = !userToToggle.active;
+    const updatedUsers = users.map(u => u.id === userToToggle.id ? { ...u, active: updatedActive } : u);
+    setUsers(updatedUsers);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('app_users').update({ active: updatedActive }).eq('id', userToToggle.id);
+      } catch (e) {}
+    }
+
+    saveStateLocally({ users: updatedUsers });
+    showToast(`Status user diubah menjadi ${updatedActive ? 'Aktif' : 'Nonaktif'}`, 'info');
+  };
+
+  const handleDeleteUser = async (id: string) => {
+    if (currentUser?.id === id) {
+      showToast('Tidak dapat menghapus akun sendiri!', 'warning');
+      return;
+    }
+    const updated = users.filter(u => u.id !== id);
+    setUsers(updated);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('app_users').delete().eq('id', id);
+      } catch (e) {}
+    }
+
+    saveStateLocally({ users: updated });
+    showToast('User berhasil dihapus!', 'info');
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setCart([]);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(CURRENT_USER_KEY);
+    }
+    showToast('Berhasil keluar (Logout).', 'info');
+  };
+
+  return (
+    <KodpenContext.Provider
+      value={{
+        currentUser,
+        setCurrentUser,
+        activeOutletId,
+        setActiveOutletId,
+        outlets,
+        users,
+        products,
+        ingredients,
+        stocks,
+        ingredientStocks,
+        ingredientLogs,
+        transactions,
+        cart,
+        addToCart,
+        updateCartQty,
+        removeFromCart,
+        clearCart,
+        cartSubtotal,
+        cartTax,
+        cartTotal,
+        handleProcessCheckout,
+        handleSaveProduct,
+        handleDeleteProduct,
+        handleSaveIngredientDef,
+        handleDeleteIngredientDef,
+        handleAdjustProductStock,
+        handleAdjustIngredientStock,
+        handleSaveUser,
+        handleToggleUserStatus,
+        handleDeleteUser,
+        handleLogout,
+        syncFromSupabase,
+        syncLocalTransactionsToSupabase,
+        isSyncing,
+        isSupabaseConnected,
+        toast,
+        showToast,
+        activeReceiptTx,
+        setActiveReceiptTx,
+        isSupabaseModalOpen,
+        setIsSupabaseModalOpen
+      }}
+    >
+      {children}
+    </KodpenContext.Provider>
+  );
+}
+
+export function useKodpen() {
+  const context = useContext(KodpenContext);
+  if (!context) {
+    throw new Error('useKodpen must be used within a KodpenProvider');
+  }
+  return context;
+}

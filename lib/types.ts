@@ -38,6 +38,7 @@ export interface Ingredient {
   category: string;
   unit: string;
   min_stock: number;
+  minStock?: number;
 }
 
 export interface CartItem {
@@ -69,7 +70,9 @@ export interface Transaction {
 export interface IngredientLog {
   id: string;
   timestamp: string;
+  created_at?: string;
   outletId: string;
+  ingredientId?: string;
   ingredientName: string;
   type: string;
   delta: string;
