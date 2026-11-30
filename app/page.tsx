@@ -33,7 +33,8 @@ import {
   Check,
   CheckCircle2,
   AlertCircle,
-  UserPlus
+  UserPlus,
+  Package
 } from 'lucide-react';
 import {
   SeedOutlets,
@@ -494,7 +495,25 @@ export default function POSPage() {
           created_at: tx.timestamp || tx.created_at || new Date().toISOString()
         }, { onConflict: 'id' });
 
-        if (!error) syncedCount++;
+        if (!error) {
+          syncedCount++;
+          if (tx.items && Array.isArray(tx.items)) {
+            for (const it of tx.items) {
+              try {
+                await client.from('transaction_items').insert({
+                  transaction_id: tx.id,
+                  product_id: it.productId || (it as any).product_id || '',
+                  product_name: it.name || (it as any).product_name || '',
+                  price: Number(it.price) || 0,
+                  qty: Number(it.qty) || 1,
+                  subtotal: (Number(it.price) || 0) * (Number(it.qty) || 1)
+                });
+              } catch (itemErr) {
+                // Ignore duplicate item insert
+              }
+            }
+          }
+        }
       }
 
       showToast(`Berhasil menyinkronkan ${syncedCount} transaksi ke Supabase Cloud!`, 'success');
@@ -624,8 +643,20 @@ export default function POSPage() {
     e.preventDefault();
     if (!ingEditData) return;
 
+    const client = getSupabaseClient();
+
     if (ingEditData.id) {
       setIngredients(ingredients.map(i => i.id === ingEditData.id ? { ...i, ...ingEditData } as Ingredient : i));
+      if (client) {
+        try {
+          await client.from('ingredients').update({
+            name: ingEditData.name,
+            category: ingEditData.category,
+            unit: ingEditData.unit,
+            min_stock: ingEditData.min_stock
+          }).eq('id', ingEditData.id);
+        } catch (err) {}
+      }
       showToast(`Bahan baku "${ingEditData.name}" diperbarui!`, 'success');
     } else {
       const newId = `ING_${Date.now()}`;
@@ -638,12 +669,25 @@ export default function POSPage() {
       };
       setIngredients([...ingredients, newIng]);
 
-      setIngredientStocks({
+      const updatedIStocks = {
         ...ingredientStocks,
         OUTLET_1: { ...(ingredientStocks.OUTLET_1 || {}), [newId]: ingEditData.initO1 || 0 },
         OUTLET_2: { ...(ingredientStocks.OUTLET_2 || {}), [newId]: ingEditData.initO2 || 0 },
         OUTLET_3: { ...(ingredientStocks.OUTLET_3 || {}), [newId]: ingEditData.initO3 || 0 }
-      });
+      };
+      setIngredientStocks(updatedIStocks);
+
+      if (client) {
+        try {
+          await client.from('ingredients').insert(newIng);
+          await client.from('ingredient_stocks').insert([
+            { outlet_id: 'OUTLET_1', ingredient_id: newId, stock: ingEditData.initO1 || 0 },
+            { outlet_id: 'OUTLET_2', ingredient_id: newId, stock: ingEditData.initO2 || 0 },
+            { outlet_id: 'OUTLET_3', ingredient_id: newId, stock: ingEditData.initO3 || 0 }
+          ]);
+        } catch (err) {}
+      }
+
       showToast(`Bahan baku "${newIng.name}" berhasil dibuat!`, 'success');
     }
 
@@ -656,8 +700,22 @@ export default function POSPage() {
     e.preventDefault();
     if (!productEditData) return;
 
+    const client = getSupabaseClient();
+
     if (productEditData.id) {
       setProducts(products.map(p => p.id === productEditData.id ? { ...p, ...productEditData } as Product : p));
+      if (client) {
+        try {
+          await client.from('products').update({
+            name: productEditData.name,
+            category: productEditData.category,
+            price: productEditData.price,
+            image: productEditData.image,
+            active: productEditData.active,
+            recipe: productEditData.recipe
+          }).eq('id', productEditData.id);
+        } catch (err) {}
+      }
       showToast(`Produk "${productEditData.name}" berhasil diperbarui!`, 'success');
     } else {
       const newId = `PRD_${Date.now()}`;
@@ -672,12 +730,25 @@ export default function POSPage() {
       };
       setProducts([...products, newProd]);
 
-      setStocks({
+      const updatedStocks = {
         ...stocks,
         OUTLET_1: { ...(stocks.OUTLET_1 || {}), [newId]: productEditData.initO1 || 0 },
         OUTLET_2: { ...(stocks.OUTLET_2 || {}), [newId]: productEditData.initO2 || 0 },
         OUTLET_3: { ...(stocks.OUTLET_3 || {}), [newId]: productEditData.initO3 || 0 }
-      });
+      };
+      setStocks(updatedStocks);
+
+      if (client) {
+        try {
+          await client.from('products').insert(newProd);
+          await client.from('product_stocks').insert([
+            { outlet_id: 'OUTLET_1', product_id: newId, stock: productEditData.initO1 || 0 },
+            { outlet_id: 'OUTLET_2', product_id: newId, stock: productEditData.initO2 || 0 },
+            { outlet_id: 'OUTLET_3', product_id: newId, stock: productEditData.initO3 || 0 }
+          ]);
+        } catch (err) {}
+      }
+
       showToast(`Produk baru "${newProd.name}" berhasil ditambahkan!`, 'success');
     }
 
@@ -1051,58 +1122,77 @@ export default function POSPage() {
               </div>
 
               {/* Product Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
-                {products
-                  .filter(p => p.active)
-                  .filter(p => selectedCategory === 'Semua' || p.category === selectedCategory)
-                  .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase().trim()))
-                  .map(prod => {
-                    const stock = stocks[activeOutletId]?.[prod.id] || 0;
-                    const inCart = cart.find(c => c.productId === prod.id);
-                    const inCartQty = inCart ? inCart.qty : 0;
-                    const isOutOfStock = stock <= 0;
+              {products.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center flex flex-col items-center justify-center">
+                  <ShoppingBag className="w-12 h-12 text-slate-300 mb-3" />
+                  <h3 className="font-bold text-slate-800 text-base">Belum Ada Menu Produk</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mt-1">
+                    Database produk Anda masih kosong. Anda dapat menambahkan produk dan resep pertama Anda di panel Katalog Produk.
+                  </p>
+                  {currentUser.role === 'SUPERADMIN' && (
+                    <button
+                      type="button"
+                      onClick={() => { setCurrentRoute('admin'); switchAdminTab('products'); }}
+                      className="mt-4 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition"
+                    >
+                      Buka Katalog & Tambah Produk
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                  {products
+                    .filter(p => p.active)
+                    .filter(p => selectedCategory === 'Semua' || p.category === selectedCategory)
+                    .filter(p => p.name.toLowerCase().includes(searchQuery.toLowerCase().trim()))
+                    .map(prod => {
+                      const stock = stocks[activeOutletId]?.[prod.id] || 0;
+                      const inCart = cart.find(c => c.productId === prod.id);
+                      const inCartQty = inCart ? inCart.qty : 0;
+                      const isOutOfStock = stock <= 0;
 
-                    return (
-                      <div
-                        key={prod.id}
-                        onClick={() => !isOutOfStock && addToCart(prod.id)}
-                        className={`group bg-white rounded-2xl border ${
-                          isOutOfStock ? 'border-slate-200 opacity-60 cursor-not-allowed' : 'border-slate-200 hover:border-indigo-400 hover:shadow-md cursor-pointer'
-                        } overflow-hidden transition flex flex-col justify-between`}
-                      >
-                        <div>
-                          <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
-                            <img src={prod.image} alt={prod.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
-                            <span className="absolute top-2 left-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-900/75 text-white">
-                              {prod.category}
-                            </span>
-                            {isOutOfStock ? (
-                              <span className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
-                                <span className="px-2.5 py-1 rounded bg-rose-600 text-white text-[11px] font-bold uppercase">Stok Habis</span>
+                      return (
+                        <div
+                          key={prod.id}
+                          onClick={() => !isOutOfStock && addToCart(prod.id)}
+                          className={`group bg-white rounded-2xl border ${
+                            isOutOfStock ? 'border-slate-200 opacity-60 cursor-not-allowed' : 'border-slate-200 hover:border-indigo-400 hover:shadow-md cursor-pointer'
+                          } overflow-hidden transition flex flex-col justify-between`}
+                        >
+                          <div>
+                            <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+                              <img src={prod.image} alt={prod.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+                              <span className="absolute top-2 left-2 text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-900/75 text-white">
+                                {prod.category}
                               </span>
-                            ) : (
-                              <span className={`absolute bottom-2 right-2 text-[11px] font-bold px-2 py-0.5 rounded-lg ${stock <= 5 ? 'bg-amber-500 text-white' : 'bg-white/95 text-slate-800'}`}>
-                                Stok: {stock}
+                              {isOutOfStock ? (
+                                <span className="absolute inset-0 bg-slate-900/60 flex items-center justify-center">
+                                  <span className="px-2.5 py-1 rounded bg-rose-600 text-white text-[11px] font-bold uppercase">Stok Habis</span>
+                                </span>
+                              ) : (
+                                <span className={`absolute bottom-2 right-2 text-[11px] font-bold px-2 py-0.5 rounded-lg ${stock <= 5 ? 'bg-amber-500 text-white' : 'bg-white/95 text-slate-800'}`}>
+                                  Stok: {stock}
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-3">
+                              <h3 className="font-bold text-slate-800 text-xs sm:text-sm line-clamp-2">{prod.name}</h3>
+                            </div>
+                          </div>
+
+                          <div className="px-3 pb-3 pt-1 flex items-center justify-between">
+                            <span className="font-extrabold text-indigo-600 text-xs sm:text-sm">{formatRupiah(prod.price)}</span>
+                            {!isOutOfStock && (
+                              <span className={`w-7 h-7 rounded-lg ${inCartQty > 0 ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-600'} flex items-center justify-center text-xs font-bold transition`}>
+                                {inCartQty > 0 ? inCartQty : '+'}
                               </span>
                             )}
                           </div>
-                          <div className="p-3">
-                            <h3 className="font-bold text-slate-800 text-xs sm:text-sm line-clamp-2">{prod.name}</h3>
-                          </div>
                         </div>
-
-                        <div className="px-3 pb-3 pt-1 flex items-center justify-between">
-                          <span className="font-extrabold text-indigo-600 text-xs sm:text-sm">{formatRupiah(prod.price)}</span>
-                          {!isOutOfStock && (
-                            <span className={`w-7 h-7 rounded-lg ${inCartQty > 0 ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-600'} flex items-center justify-center text-xs font-bold transition`}>
-                              {inCartQty > 0 ? inCartQty : '+'}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
+                      );
+                    })}
+                </div>
+              )}
             </div>
 
             {/* Shopping Cart */}
@@ -1268,30 +1358,38 @@ export default function POSPage() {
                       </div>
                     </div>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold">
-                            <th className="py-3 px-4">ID Transaksi</th>
-                            <th className="py-3 px-4">Waktu</th>
-                            <th className="py-3 px-4">Outlet</th>
-                            <th className="py-3 px-4">Kasir</th>
-                            <th className="py-3 px-4">Metode</th>
-                            <th className="py-3 px-4 text-right">Total</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {transactions.map(tx => (
-                            <tr key={tx.id} className="hover:bg-slate-50">
-                              <td className="py-3 px-4 font-bold text-slate-900">{tx.id}</td>
-                              <td className="py-3 px-4 text-slate-500">{formatDateTime(tx.timestamp || tx.created_at)}</td>
-                              <td className="py-3 px-4 font-bold">{outlets.find(o => o.id === (tx.outletId || tx.outlet_id))?.name}</td>
-                              <td className="py-3 px-4">{tx.cashierName || tx.cashier_name}</td>
-                              <td className="py-3 px-4"><span className="px-2 py-0.5 rounded bg-slate-100">{tx.method}</span></td>
-                              <td className="py-3 px-4 text-right font-bold text-indigo-600">{formatRupiah(tx.total)}</td>
+                      {transactions.length === 0 ? (
+                        <div className="py-12 text-center text-slate-400">
+                          <Receipt className="w-10 h-10 mx-auto text-slate-300 mb-2" />
+                          <p className="font-semibold text-slate-600 text-xs">Belum Ada Riwayat Transaksi</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">Setiap struk penjualan dari kasir akan otomatis tercatat dan muncul di sini secara realtime.</p>
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold">
+                              <th className="py-3 px-4">ID Transaksi</th>
+                              <th className="py-3 px-4">Waktu</th>
+                              <th className="py-3 px-4">Outlet</th>
+                              <th className="py-3 px-4">Kasir</th>
+                              <th className="py-3 px-4">Metode</th>
+                              <th className="py-3 px-4 text-right">Total</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {transactions.map(tx => (
+                              <tr key={tx.id} className="hover:bg-slate-50">
+                                <td className="py-3 px-4 font-bold text-slate-900">{tx.id}</td>
+                                <td className="py-3 px-4 text-slate-500">{formatDateTime(tx.timestamp || tx.created_at)}</td>
+                                <td className="py-3 px-4 font-bold">{outlets.find(o => o.id === (tx.outletId || tx.outlet_id))?.name}</td>
+                                <td className="py-3 px-4">{tx.cashierName || tx.cashier_name}</td>
+                                <td className="py-3 px-4"><span className="px-2 py-0.5 rounded bg-slate-100">{tx.method}</span></td>
+                                <td className="py-3 px-4 text-right font-bold text-indigo-600">{formatRupiah(tx.total)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
                   </div>
                 </section>
@@ -1319,69 +1417,77 @@ export default function POSPage() {
                     </div>
 
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50/80 border-b border-slate-200 uppercase font-bold text-slate-500">
-                            <th className="py-3.5 px-4">PRODUK</th>
-                            <th className="py-3.5 px-4">KATEGORI</th>
-                            <th className="py-3.5 px-4 text-center bg-emerald-50/70 text-emerald-800">OUTLET 1 - PUSAT</th>
-                            <th className="py-3.5 px-4 text-center bg-sky-50/70 text-sky-800">OUTLET 2 - TIMUR</th>
-                            <th className="py-3.5 px-4 text-center bg-amber-50/70 text-amber-800">OUTLET 3 - BARAT</th>
-                            <th className="py-3.5 px-4 text-center">TOTAL STOK</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {products
-                            .filter(p => p.name.toLowerCase().includes(filterStockSearch.toLowerCase()))
-                            .map(prod => {
-                              const s1 = stocks.OUTLET_1?.[prod.id] || 0;
-                              const s2 = stocks.OUTLET_2?.[prod.id] || 0;
-                              const s3 = stocks.OUTLET_3?.[prod.id] || 0;
-                              const totalStk = s1 + s2 + s3;
+                      {products.length === 0 ? (
+                        <div className="py-12 text-center text-slate-400">
+                          <Store className="w-10 h-10 mx-auto text-slate-300 mb-2" />
+                          <p className="font-semibold text-slate-600 text-xs">Belum Ada Produk</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">Tambahkan produk baru terlebih dahulu di menu Produk & Gambar.</p>
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50/80 border-b border-slate-200 uppercase font-bold text-slate-500">
+                              <th className="py-3.5 px-4">PRODUK</th>
+                              <th className="py-3.5 px-4">KATEGORI</th>
+                              <th className="py-3.5 px-4 text-center bg-emerald-50/70 text-emerald-800">OUTLET 1 - PUSAT</th>
+                              <th className="py-3.5 px-4 text-center bg-sky-50/70 text-sky-800">OUTLET 2 - TIMUR</th>
+                              <th className="py-3.5 px-4 text-center bg-amber-50/70 text-amber-800">OUTLET 3 - BARAT</th>
+                              <th className="py-3.5 px-4 text-center">TOTAL STOK</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {products
+                              .filter(p => p.name.toLowerCase().includes(filterStockSearch.toLowerCase()))
+                              .map(prod => {
+                                const s1 = stocks.OUTLET_1?.[prod.id] || 0;
+                                const s2 = stocks.OUTLET_2?.[prod.id] || 0;
+                                const s3 = stocks.OUTLET_3?.[prod.id] || 0;
+                                const totalStk = s1 + s2 + s3;
 
-                              const renderPill = (qty: number, oId: string) => (
-                                <td className="py-3.5 px-4 text-center">
-                                  <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/90 rounded-full px-3 py-1 shadow-2xs">
-                                    <span className="font-bold text-xs min-w-[20px] text-slate-800">{qty}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => { setStockModalData({ productId: prod.id, outletId: oId, mode: 'ADD', amount: 10, note: 'Restock masuk' }); setActiveModal('modal-stock'); }}
-                                      className="w-5 h-5 rounded-full bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white flex items-center justify-center transition text-xs font-bold"
-                                    >
-                                      +
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => { setStockModalData({ productId: prod.id, outletId: oId, mode: 'EDIT', amount: qty, note: 'Stock opname' }); setActiveModal('modal-stock'); }}
-                                      className="w-5 h-5 rounded-full bg-white hover:bg-indigo-600 text-slate-400 hover:text-white border border-slate-200 flex items-center justify-center transition"
-                                    >
-                                      <Pencil className="w-2.5 h-2.5" />
-                                    </button>
-                                  </div>
-                                </td>
-                              );
-
-                              return (
-                                <tr key={prod.id} className="hover:bg-slate-50/70 transition">
-                                  <td className="py-3 px-4">
-                                    <div className="flex items-center gap-3">
-                                      <img src={prod.image} alt={prod.name} className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0" />
-                                      <div>
-                                        <p className="font-bold text-slate-800 text-xs sm:text-sm leading-tight">{prod.name}</p>
-                                        <p className="text-[11px] text-slate-400 font-medium mt-0.5">{formatRupiah(prod.price)}</p>
-                                      </div>
+                                const renderPill = (qty: number, oId: string) => (
+                                  <td className="py-3.5 px-4 text-center">
+                                    <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-200/90 rounded-full px-3 py-1 shadow-2xs">
+                                      <span className="font-bold text-xs min-w-[20px] text-slate-800">{qty}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => { setStockModalData({ productId: prod.id, outletId: oId, mode: 'ADD', amount: 10, note: 'Restock masuk' }); setActiveModal('modal-stock'); }}
+                                        className="w-5 h-5 rounded-full bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white flex items-center justify-center transition text-xs font-bold"
+                                      >
+                                        +
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => { setStockModalData({ productId: prod.id, outletId: oId, mode: 'EDIT', amount: qty, note: 'Stock opname' }); setActiveModal('modal-stock'); }}
+                                        className="w-5 h-5 rounded-full bg-white hover:bg-indigo-600 text-slate-400 hover:text-white border border-slate-200 flex items-center justify-center transition"
+                                      >
+                                        <Pencil className="w-2.5 h-2.5" />
+                                      </button>
                                     </div>
                                   </td>
-                                  <td className="py-3 px-4 text-xs font-medium text-slate-600">{prod.category}</td>
-                                  {renderPill(s1, 'OUTLET_1')}
-                                  {renderPill(s2, 'OUTLET_2')}
-                                  {renderPill(s3, 'OUTLET_3')}
-                                  <td className="py-3 px-4 text-center font-extrabold text-indigo-700 text-xs sm:text-sm">{totalStk}</td>
-                                </tr>
-                              );
-                            })}
-                        </tbody>
-                      </table>
+                                );
+
+                                return (
+                                  <tr key={prod.id} className="hover:bg-slate-50/70 transition">
+                                    <td className="py-3 px-4">
+                                      <div className="flex items-center gap-3">
+                                        <img src={prod.image} alt={prod.name} className="w-10 h-10 rounded-xl object-cover border border-slate-200 shrink-0" />
+                                        <div>
+                                          <p className="font-bold text-slate-800 text-xs sm:text-sm leading-tight">{prod.name}</p>
+                                          <p className="text-[11px] text-slate-400 font-medium mt-0.5">{formatRupiah(prod.price)}</p>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td className="py-3 px-4 text-xs font-medium text-slate-600">{prod.category}</td>
+                                    {renderPill(s1, 'OUTLET_1')}
+                                    {renderPill(s2, 'OUTLET_2')}
+                                    {renderPill(s3, 'OUTLET_3')}
+                                    <td className="py-3 px-4 text-center font-extrabold text-indigo-700 text-xs sm:text-sm">{totalStk}</td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
                   </div>
                 </section>
@@ -1435,87 +1541,95 @@ export default function POSPage() {
                     </div>
 
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50/80 border-b border-slate-200 uppercase font-bold text-slate-500">
-                            <th className="py-3.5 px-4">NAMA BAHAN BAKU</th>
-                            <th className="py-3.5 px-4">KATEGORI & SATUAN</th>
-                            <th className="py-3.5 px-4 text-center bg-emerald-50/70 text-emerald-800">OUTLET 1 - PUSAT</th>
-                            <th className="py-3.5 px-4 text-center bg-sky-50/70 text-sky-800">OUTLET 2 - TIMUR</th>
-                            <th className="py-3.5 px-4 text-center bg-amber-50/70 text-amber-800">OUTLET 3 - BARAT</th>
-                            <th className="py-3.5 px-4 text-center">TOTAL SEMUA</th>
-                            <th className="py-3.5 px-4 text-right">KELOLA BAHAN</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {ingredients
-                            .filter(i => filterIngCat === 'ALL' || i.category === filterIngCat)
-                            .filter(i => i.name.toLowerCase().includes(filterIngSearch.toLowerCase()))
-                            .map(ing => {
-                              const s1 = ingredientStocks.OUTLET_1?.[ing.id] || 0;
-                              const s2 = ingredientStocks.OUTLET_2?.[ing.id] || 0;
-                              const s3 = ingredientStocks.OUTLET_3?.[ing.id] || 0;
-                              const totalIng = s1 + s2 + s3;
+                      {ingredients.length === 0 ? (
+                        <div className="py-12 text-center text-slate-400">
+                          <Coffee className="w-10 h-10 mx-auto text-slate-300 mb-2" />
+                          <p className="font-semibold text-slate-600 text-xs">Belum Ada Data Bahan Baku</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">Klik tombol "+ Tambah Bahan Baru" di atas untuk mendaftarkan bahan seperti biji kopi, susu, cup, dll.</p>
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-slate-50/80 border-b border-slate-200 uppercase font-bold text-slate-500">
+                              <th className="py-3.5 px-4">NAMA BAHAN BAKU</th>
+                              <th className="py-3.5 px-4">KATEGORI & SATUAN</th>
+                              <th className="py-3.5 px-4 text-center bg-emerald-50/70 text-emerald-800">OUTLET 1 - PUSAT</th>
+                              <th className="py-3.5 px-4 text-center bg-sky-50/70 text-sky-800">OUTLET 2 - TIMUR</th>
+                              <th className="py-3.5 px-4 text-center bg-amber-50/70 text-amber-800">OUTLET 3 - BARAT</th>
+                              <th className="py-3.5 px-4 text-center">TOTAL SEMUA</th>
+                              <th className="py-3.5 px-4 text-right">KELOLA BAHAN</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {ingredients
+                              .filter(i => filterIngCat === 'ALL' || i.category === filterIngCat)
+                              .filter(i => i.name.toLowerCase().includes(filterIngSearch.toLowerCase()))
+                              .map(ing => {
+                                const s1 = ingredientStocks.OUTLET_1?.[ing.id] || 0;
+                                const s2 = ingredientStocks.OUTLET_2?.[ing.id] || 0;
+                                const s3 = ingredientStocks.OUTLET_3?.[ing.id] || 0;
+                                const totalIng = s1 + s2 + s3;
 
-                              const renderIngPill = (qty: number, oId: string) => {
-                                const isLow = qty <= ing.min_stock;
+                                const renderIngPill = (qty: number, oId: string) => {
+                                  const isLow = qty <= ing.min_stock;
+                                  return (
+                                    <td className="py-3.5 px-4 text-center">
+                                      <div className={`inline-flex items-center gap-1.5 bg-slate-50 border ${isLow ? 'border-amber-400 bg-amber-50/50 text-amber-800' : 'border-slate-200/90'} rounded-full px-3 py-1 shadow-2xs`}>
+                                        <span className={`font-bold text-xs min-w-[34px] ${isLow ? 'text-amber-700' : 'text-slate-800'}`}>
+                                          {qty.toLocaleString('id-ID')}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => { setIngStockModalData({ ingId: ing.id, outletId: oId, mode: 'ADD', amount: ing.unit === 'gram' || ing.unit === 'ml' ? 1000 : 5, note: 'Restock bahan' }); setActiveModal('modal-ing-stock'); }}
+                                          className="w-5 h-5 rounded-full bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white flex items-center justify-center transition text-xs font-bold"
+                                        >
+                                          +
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => { setIngStockModalData({ ingId: ing.id, outletId: oId, mode: 'EDIT', amount: qty, note: 'Stock opname bahan' }); setActiveModal('modal-ing-stock'); }}
+                                          className="w-5 h-5 rounded-full bg-white hover:bg-indigo-600 text-slate-400 hover:text-white border border-slate-200 flex items-center justify-center transition"
+                                        >
+                                          <Pencil className="w-2.5 h-2.5" />
+                                        </button>
+                                      </div>
+                                      {isLow && <p className="text-[10px] font-semibold text-amber-600 mt-0.5">Menipis</p>}
+                                    </td>
+                                  );
+                                };
+
                                 return (
-                                  <td className="py-3.5 px-4 text-center">
-                                    <div className={`inline-flex items-center gap-1.5 bg-slate-50 border ${isLow ? 'border-amber-400 bg-amber-50/50 text-amber-800' : 'border-slate-200/90'} rounded-full px-3 py-1 shadow-2xs`}>
-                                      <span className={`font-bold text-xs min-w-[34px] ${isLow ? 'text-amber-700' : 'text-slate-800'}`}>
-                                        {qty.toLocaleString('id-ID')}
-                                      </span>
+                                  <tr key={ing.id} className="hover:bg-slate-50/70 transition">
+                                    <td className="py-3 px-4">
+                                      <p className="font-bold text-slate-800 text-xs sm:text-sm leading-tight">{ing.name}</p>
+                                      <p className="text-[11px] text-slate-400 font-medium mt-0.5">Min. Alert: {ing.min_stock.toLocaleString('id-ID')} {ing.unit}</p>
+                                    </td>
+                                    <td className="py-3 px-4 text-xs font-medium text-slate-600">
+                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">{ing.category}</span>
+                                      <span className="ml-1 text-xs font-bold text-indigo-600">({ing.unit})</span>
+                                    </td>
+                                    {renderIngPill(s1, 'OUTLET_1')}
+                                    {renderIngPill(s2, 'OUTLET_2')}
+                                    {renderIngPill(s3, 'OUTLET_3')}
+                                    <td className="py-3 px-4 text-center">
+                                      <span className="font-extrabold text-indigo-700 text-xs sm:text-sm">{totalIng.toLocaleString('id-ID')}</span>
+                                      <span className="text-xs text-slate-500 font-medium ml-0.5">{ing.unit}</span>
+                                    </td>
+                                    <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                                       <button
                                         type="button"
-                                        onClick={() => { setIngStockModalData({ ingId: ing.id, outletId: oId, mode: 'ADD', amount: ing.unit === 'gram' || ing.unit === 'ml' ? 1000 : 5, note: 'Restock bahan' }); setActiveModal('modal-ing-stock'); }}
-                                        className="w-5 h-5 rounded-full bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white flex items-center justify-center transition text-xs font-bold"
+                                        onClick={() => { setIngEditData({ id: ing.id, name: ing.name, category: ing.category, unit: ing.unit, min_stock: ing.min_stock }); setActiveModal('modal-ingredient'); }}
+                                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-xs font-semibold transition"
                                       >
-                                        +
+                                        Edit Info
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => { setIngStockModalData({ ingId: ing.id, outletId: oId, mode: 'EDIT', amount: qty, note: 'Stock opname bahan' }); setActiveModal('modal-ing-stock'); }}
-                                        className="w-5 h-5 rounded-full bg-white hover:bg-indigo-600 text-slate-400 hover:text-white border border-slate-200 flex items-center justify-center transition"
-                                      >
-                                        <Pencil className="w-2.5 h-2.5" />
-                                      </button>
-                                    </div>
-                                    {isLow && <p className="text-[10px] font-semibold text-amber-600 mt-0.5">Menipis</p>}
-                                  </td>
+                                    </td>
+                                  </tr>
                                 );
-                              };
-
-                              return (
-                                <tr key={ing.id} className="hover:bg-slate-50/70 transition">
-                                  <td className="py-3 px-4">
-                                    <p className="font-bold text-slate-800 text-xs sm:text-sm leading-tight">{ing.name}</p>
-                                    <p className="text-[11px] text-slate-400 font-medium mt-0.5">Min. Alert: {ing.min_stock.toLocaleString('id-ID')} {ing.unit}</p>
-                                  </td>
-                                  <td className="py-3 px-4 text-xs font-medium text-slate-600">
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">{ing.category}</span>
-                                    <span className="ml-1 text-xs font-bold text-indigo-600">({ing.unit})</span>
-                                  </td>
-                                  {renderIngPill(s1, 'OUTLET_1')}
-                                  {renderIngPill(s2, 'OUTLET_2')}
-                                  {renderIngPill(s3, 'OUTLET_3')}
-                                  <td className="py-3 px-4 text-center">
-                                    <span className="font-extrabold text-indigo-700 text-xs sm:text-sm">{totalIng.toLocaleString('id-ID')}</span>
-                                    <span className="text-xs text-slate-500 font-medium ml-0.5">{ing.unit}</span>
-                                  </td>
-                                  <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                                    <button
-                                      type="button"
-                                      onClick={() => { setIngEditData({ id: ing.id, name: ing.name, category: ing.category, unit: ing.unit, min_stock: ing.min_stock }); setActiveModal('modal-ingredient'); }}
-                                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 text-xs font-semibold transition"
-                                    >
-                                      Edit Info
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                        </tbody>
-                      </table>
+                              })}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
                   </div>
 
@@ -1583,62 +1697,87 @@ export default function POSPage() {
                       </button>
                     </div>
 
-                    <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                      {products.map(prod => (
-                        <div key={prod.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between shadow-2xs">
-                          <div>
-                            <div className="relative h-44 bg-slate-100">
-                              <img src={prod.image} alt={prod.name} className="w-full h-full object-cover" />
-                              <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-slate-900/80 text-white text-[11px] font-bold">
-                                {prod.category}
-                              </span>
-                              <span className={`absolute top-3 right-3 px-2.5 py-1 rounded-md text-[11px] font-bold ${prod.active ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`}>
-                                {prod.active ? 'Aktif' : 'Nonaktif'}
-                              </span>
-                            </div>
-                            <div className="p-4 space-y-2.5">
-                              <div>
-                                <h4 className="font-bold text-slate-900 text-sm leading-tight">{prod.name}</h4>
-                                <p className="text-indigo-600 font-extrabold text-base mt-0.5">{formatRupiah(prod.price)}</p>
+                    {products.length === 0 ? (
+                      <div className="p-12 text-center flex flex-col items-center justify-center">
+                        <div className="w-16 h-16 rounded-2xl bg-indigo-50 flex items-center justify-center mb-4 text-indigo-600">
+                          <Package className="w-8 h-8" />
+                        </div>
+                        <h4 className="font-bold text-slate-800 text-base mb-1">Belum Ada Menu / Produk</h4>
+                        <p className="text-xs text-slate-500 max-w-sm mb-5">
+                          Katalog produk masih kosong. Klik tombol di bawah untuk menambahkan menu pertama Anda.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProductEditData({
+                              name: '', category: 'Kopi', price: 22000, image: '', active: true, recipe: [],
+                              initO1: 15, initO2: 10, initO3: 10
+                            });
+                            setActiveModal('modal-product');
+                          }}
+                          className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-2"
+                        >
+                          <Plus className="w-4 h-4" /> Tambah Produk Sekarang
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {products.map(prod => (
+                          <div key={prod.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col justify-between shadow-2xs">
+                            <div>
+                              <div className="relative h-44 bg-slate-100">
+                                <img src={prod.image} alt={prod.name} className="w-full h-full object-cover" />
+                                <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-slate-900/80 text-white text-[11px] font-bold">
+                                  {prod.category}
+                                </span>
+                                <span className={`absolute top-3 right-3 px-2.5 py-1 rounded-md text-[11px] font-bold ${prod.active ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`}>
+                                  {prod.active ? 'Aktif' : 'Nonaktif'}
+                                </span>
                               </div>
-                              <div className="pt-2 border-t border-slate-100">
-                                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">KOMPOSISI BAHAN BAKU:</p>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {prod.recipe && prod.recipe.length > 0 ? (
-                                    prod.recipe.map((r, idx) => {
-                                      const ing = ingredients.find(i => i.id === r.ingredientId);
-                                      return ing ? (
-                                        <span key={idx} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50/80 border border-amber-200/90 text-amber-950 text-[11px] font-medium">
-                                          {ing.name}: <strong>{r.qty} {ing.unit}</strong>
-                                        </span>
-                                      ) : null;
-                                    })
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400 italic">Tidak terhubung ke bahan baku</span>
-                                  )}
+                              <div className="p-4 space-y-2.5">
+                                <div>
+                                  <h4 className="font-bold text-slate-900 text-sm leading-tight">{prod.name}</h4>
+                                  <p className="text-indigo-600 font-extrabold text-base mt-0.5">{formatRupiah(prod.price)}</p>
+                                </div>
+                                <div className="pt-2 border-t border-slate-100">
+                                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">KOMPOSISI BAHAN BAKU:</p>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {prod.recipe && prod.recipe.length > 0 ? (
+                                      prod.recipe.map((r, idx) => {
+                                        const ing = ingredients.find(i => i.id === r.ingredientId);
+                                        return ing ? (
+                                          <span key={idx} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50/80 border border-amber-200/90 text-amber-950 text-[11px] font-medium">
+                                            {ing.name}: <strong>{r.qty} {ing.unit}</strong>
+                                          </span>
+                                        ) : null;
+                                      })
+                                    ) : (
+                                      <span className="text-[11px] text-slate-400 italic">Tidak terhubung ke bahan baku</span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </div>
+                            <div className="px-4 pb-4 pt-2 border-t border-slate-100">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setProductEditData({
+                                    id: prod.id, name: prod.name, category: prod.category, price: prod.price,
+                                    image: prod.image, active: prod.active, recipe: prod.recipe || []
+                                  });
+                                  setActiveModal('modal-product');
+                                }}
+                                className="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                                Edit Produk, Gambar & Resep
+                              </button>
+                            </div>
                           </div>
-                          <div className="px-4 pb-4 pt-2 border-t border-slate-100">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setProductEditData({
-                                  id: prod.id, name: prod.name, category: prod.category, price: prod.price,
-                                  image: prod.image, active: prod.active, recipe: prod.recipe || []
-                                });
-                                setActiveModal('modal-product');
-                              }}
-                              className="w-full py-2.5 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
-                            >
-                              <SlidersHorizontal className="w-3.5 h-3.5" />
-                              Edit Produk, Gambar & Resep
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </section>
               )}
