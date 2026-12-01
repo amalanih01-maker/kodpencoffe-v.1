@@ -30,6 +30,7 @@ export default function Header() {
               onChange={(e) => setActiveOutletId(e.target.value)}
               className="text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200/80 border-none rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-indigo-500 transition cursor-pointer"
             >
+              <option value="ALL">Semua Outlet ({outlets.length} Cabang)</option>
               {outlets.map(o => (
                 <option key={o.id} value={o.id}>{o.name} ({o.code})</option>
               ))}

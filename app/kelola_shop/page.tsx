@@ -74,6 +74,13 @@ export default function KelolaShopPage() {
   });
 
   const isSuperadmin = currentUser?.role === 'SUPERADMIN';
+  const isAllOutlets = isSuperadmin && activeOutletId === 'ALL';
+  const displayedOutlets = isAllOutlets
+    ? outlets
+    : outlets.filter(o => o.id === (activeOutletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : activeOutletId));
+  const filteredLogs = isAllOutlets
+    ? ingredientLogs
+    : ingredientLogs.filter(log => log.outletId === activeOutletId);
 
   const allCategories = Array.from(
     new Set([...DEFAULT_CATEGORIES, ...ingredients.map(i => i.category).filter(Boolean)])
@@ -229,22 +236,27 @@ export default function KelolaShopPage() {
                 <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <th className="py-3.5 px-5 bg-slate-50/70">NAMA BAHAN BAKU</th>
                   <th className="py-3.5 px-4 bg-slate-50/70">KATEGORI & SATUAN</th>
-                  {outlets.map((o, idx) => (
-                    <th
-                      key={o.id}
-                      className={`py-3.5 px-4 text-center ${OUTLET_HEADER_STYLES[idx % OUTLET_HEADER_STYLES.length]}`}
-                    >
-                      {o.name.replace('Cabang ', '').toUpperCase()}
-                    </th>
-                  ))}
-                  <th className="py-3.5 px-4 text-center bg-slate-50/70">TOTAL SEMUA</th>
+                  {displayedOutlets.map((o) => {
+                    const idx = outlets.findIndex(orig => orig.id === o.id);
+                    return (
+                      <th
+                        key={o.id}
+                        className={`py-3.5 px-4 text-center ${OUTLET_HEADER_STYLES[(idx >= 0 ? idx : 0) % OUTLET_HEADER_STYLES.length]}`}
+                      >
+                        {o.name.replace('Cabang ', '').toUpperCase()}
+                      </th>
+                    );
+                  })}
+                  <th className="py-3.5 px-4 text-center bg-slate-50/70">
+                    {isAllOutlets ? 'TOTAL SEMUA' : 'TOTAL OUTLET'}
+                  </th>
                   <th className="py-3.5 px-5 text-right bg-slate-50/70">KELOLA BAHAN</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredIngredients.map(ing => {
                   const minAlert = ing.min_stock ?? ing.minStock ?? 0;
-                  const totalStock = outlets.reduce(
+                  const totalStock = displayedOutlets.reduce(
                     (sum, o) => sum + (ingredientStocks[o.id]?.[ing.id] ?? 0),
                     0
                   );
@@ -272,7 +284,7 @@ export default function KelolaShopPage() {
                       </td>
 
                       {/* Kolom per Outlet */}
-                      {outlets.map(o => {
+                      {displayedOutlets.map(o => {
                         const val = ingredientStocks[o.id]?.[ing.id] ?? 0;
                         const isLow = val <= minAlert;
                         const canEdit = isSuperadmin || o.id === activeOutletId;
@@ -392,7 +404,7 @@ export default function KelolaShopPage() {
           <h4 className="font-bold text-slate-900 text-sm">Riwayat Mutasi Stok Bahan Baku</h4>
           <p className="text-xs text-slate-500">Log otomatis pengurangan dari penjualan POS dan penambahan restock</p>
         </div>
-        {ingredientLogs.length === 0 ? (
+        {filteredLogs.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs">
             Belum ada log mutasi bahan baku.
           </div>
@@ -410,7 +422,7 @@ export default function KelolaShopPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {ingredientLogs.map(log => (
+                {filteredLogs.map(log => (
                   <tr key={log.id} className="hover:bg-slate-50/80">
                     <td className="py-2.5 px-4 text-slate-500">{formatDateTime(log.timestamp)}</td>
                     <td className="py-2.5 px-4 font-semibold text-slate-700">{outlets.find(o => o.id === log.outletId)?.name || 'Outlet 1'}</td>

@@ -21,6 +21,7 @@ export default function ValidasiPage() {
     users, 
     outlets, 
     currentUser, 
+    activeOutletId,
     handleSaveUser, 
     handleToggleUserStatus, 
     handleDeleteUser, 
@@ -28,6 +29,9 @@ export default function ValidasiPage() {
   } = useKodpen();
 
   const isSuperadmin = currentUser?.role === 'SUPERADMIN';
+  const displayedUsers = activeOutletId === 'ALL'
+    ? users
+    : users.filter(u => u.role === 'SUPERADMIN' || u.outlet_id === activeOutletId);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editUserData, setEditUserData] = useState<any>({
     name: '',
@@ -56,7 +60,7 @@ export default function ValidasiPage() {
       username: '',
       password: '',
       role: 'KASIR',
-      outlet_id: 'OUTLET_1',
+      outlet_id: activeOutletId !== 'ALL' ? activeOutletId : (outlets[0]?.id || 'OUTLET_1'),
       active: true
     });
     setIsModalOpen(true);
@@ -116,7 +120,7 @@ export default function ValidasiPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {users.map(u => {
+              {displayedUsers.map(u => {
                 const isCurrent = currentUser?.id === u.id;
                 const outlet = outlets.find(o => o.id === u.outlet_id);
 

@@ -49,7 +49,7 @@ export default function TransaksiPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<'Tunai' | 'QRIS' | 'Debit'>('Tunai');
+  const [paymentMethod, setPaymentMethod] = useState<'Tunai' | 'QRIS'>('Tunai');
   const [cashReceived, setCashReceived] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [clockText, setClockText] = useState<string>('');
@@ -75,7 +75,8 @@ export default function TransaksiPage() {
   }, []);
 
   const isSuperadmin = currentUser?.role === 'SUPERADMIN';
-  const activeOutlet = outlets.find(o => o.id === activeOutletId) || outlets[0];
+  const posOutletId = activeOutletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : activeOutletId;
+  const activeOutlet = outlets.find(o => o.id === posOutletId) || outlets[0];
 
   const productCategories = products.map(p => p.category).filter(Boolean);
   const categories = ['Semua', ...Array.from(new Set(productCategories))];
@@ -86,9 +87,9 @@ export default function TransaksiPage() {
     return matchesCat && matchesSearch && p.active;
   });
 
-  const outletStocks = stocks[activeOutletId] || {};
+  const outletStocks = stocks[posOutletId] || {};
   const outletTransactions = transactions.filter(
-    tx => (tx.outletId || (tx as any).outlet_id || 'OUTLET_1') === activeOutletId
+    tx => (tx.outletId || (tx as any).outlet_id || 'OUTLET_1') === posOutletId
   );
 
   const handleOpenCheckout = () => {
@@ -157,7 +158,7 @@ export default function TransaksiPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             {isSuperadmin && (
               <select
-                value={activeOutletId}
+                value={posOutletId}
                 onChange={(e) => setActiveOutletId(e.target.value)}
                 className="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer"
               >
@@ -406,10 +407,6 @@ export default function TransaksiPage() {
                   <span>Subtotal</span>
                   <span className="font-semibold text-slate-800">{formatRupiah(cartSubtotal)}</span>
                 </div>
-                <div className="flex justify-between text-slate-500">
-                  <span>PPN (10%)</span>
-                  <span className="font-semibold text-slate-800">{formatRupiah(cartTax)}</span>
-                </div>
                 <div className="flex justify-between items-center font-extrabold text-sm pt-2 border-t border-slate-100">
                   <span className="text-slate-900">Total Tagihan</span>
                   <span className="text-indigo-600 text-base">{formatRupiah(cartTotal)}</span>
@@ -454,11 +451,10 @@ export default function TransaksiPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
               {[
                 { id: 'Tunai', label: 'Tunai', icon: Banknote },
-                { id: 'QRIS', label: 'QRIS', icon: QrCode },
-                { id: 'Debit', label: 'Debit', icon: CreditCard }
+                { id: 'QRIS', label: 'QRIS', icon: QrCode }
               ].map(m => {
                 const Icon = m.icon;
                 const active = paymentMethod === m.id;

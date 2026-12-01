@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Receipt, 
   Search, 
@@ -27,8 +27,12 @@ export default function RiwayatPage() {
   } = useKodpen();
 
   const isSuperadmin = currentUser?.role === 'SUPERADMIN';
-  const [selectedOutletFilter, setSelectedOutletFilter] = useState<string>(isSuperadmin ? 'ALL' : activeOutletId);
+  const [selectedOutletFilter, setSelectedOutletFilter] = useState<string>(isSuperadmin ? activeOutletId : activeOutletId);
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    setSelectedOutletFilter(activeOutletId);
+  }, [activeOutletId]);
 
   const filteredTransactions = transactions.filter(tx => {
     const txOutlet = tx.outletId || (tx as any).outlet_id || 'OUTLET_1';

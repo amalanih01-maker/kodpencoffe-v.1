@@ -67,7 +67,7 @@ interface KodpenContextType {
   cartSubtotal: number;
   cartTax: number;
   cartTotal: number;
-  handleProcessCheckout: (method: 'Tunai' | 'QRIS' | 'Debit', cashReceived: number) => Promise<Transaction | null>;
+  handleProcessCheckout: (method: 'Tunai' | 'QRIS', cashReceived: number) => Promise<Transaction | null>;
   handleSaveProduct: (data: any) => Promise<void>;
   handleDeleteProduct: (id: string) => Promise<void>;
   handleSaveIngredientDef: (data: any) => Promise<void>;
@@ -120,12 +120,16 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem(CURRENT_USER_KEY);
       }
     }
-    if (u && u.outlet_id) {
-      setActiveOutletId(u.outlet_id);
+    if (u) {
+      if (u.role === 'SUPERADMIN') {
+        setActiveOutletId('ALL');
+      } else if (u.outlet_id) {
+        setActiveOutletId(u.outlet_id);
+      }
     }
   };
 
-  const [activeOutletId, setActiveOutletId] = useState<string>('OUTLET_1');
+  const [activeOutletId, setActiveOutletId] = useState<string>('ALL');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(false);
@@ -141,13 +145,14 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   // 1. Initial Load from LocalStorage
   useEffect(() => {
     if (typeof window !== 'undefined') {
+      let loadedUser: UserType | null = null;
       const savedUser = localStorage.getItem(CURRENT_USER_KEY);
       if (savedUser) {
         try {
           const parsedUser = JSON.parse(savedUser);
           if (parsedUser && parsedUser.id) {
+            loadedUser = parsedUser;
             setCurrentUserState(parsedUser);
-            if (parsedUser.outlet_id) setActiveOutletId(parsedUser.outlet_id);
           }
         } catch (e) {}
       }
@@ -167,6 +172,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           console.error('Error loading state from localStorage:', e);
         }
+      }
+
+      if (loadedUser && loadedUser.role !== 'SUPERADMIN' && loadedUser.outlet_id) {
+        setActiveOutletId(loadedUser.outlet_id);
       }
 
       setAuthLoading(false);
@@ -516,8 +525,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     return cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   }, [cart]);
 
-  const cartTax = useMemo(() => Math.round(cartSubtotal * 0.1), [cartSubtotal]);
-  const cartTotal = useMemo(() => cartSubtotal + cartTax, [cartSubtotal, cartTax]);
+  const cartTax = 0;
+  const cartTotal = cartSubtotal;
 
   // Cart Mutators
   const addToCart = (product: Product) => {
@@ -577,7 +586,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   };
 
   // Process Checkout
-  const handleProcessCheckout = async (paymentMethod: 'Tunai' | 'QRIS' | 'Debit', cashReceived: number): Promise<Transaction | null> => {
+  const handleProcessCheckout = async (paymentMethod: 'Tunai' | 'QRIS', cashReceived: number): Promise<Transaction | null> => {
     if (cart.length === 0) {
       showToast('Keranjang masih kosong!', 'warning');
       return null;
@@ -600,8 +609,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const change = paymentMethod === 'Tunai' ? cashReceived - total : 0;
     const requiredIngredients = calculateBOMRequirement(cart);
 
+    const posOutletId = activeOutletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : activeOutletId;
+
     // Validate Ingredient Stock
-    const currentOutletIngStocks = ingredientStocks[activeOutletId] || {};
+    const currentOutletIngStocks = ingredientStocks[posOutletId] || {};
     for (const req of requiredIngredients) {
       const available = currentOutletIngStocks[req.ingredientId] || 0;
       if (available < req.qty) {
@@ -615,7 +626,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const txTimestamp = new Date().toISOString();
     const payload = {
       id: txId,
-      outletId: activeOutletId,
+      outletId: posOutletId,
       cashierId: currentUser.id,
       cashierName: currentUser.name,
       subtotal,
@@ -646,7 +657,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       // Direct fallback insert to transactions & transaction_items
       const res = await upsertTransactionToSupabase(client, {
         id: txId,
-        outletId: activeOutletId,
+        outletId: posOutletId,
         cashierId: currentUser.id,
         cashierName: currentUser.name,
         subtotal,
@@ -662,17 +673,17 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       if (res.ok) {
         // Deduct product & ingredient stocks in Supabase as well
         for (const item of cart) {
-          const nextProdStock = Math.max(0, (stocks[activeOutletId]?.[item.productId] || 0) - item.qty);
+          const nextProdStock = Math.max(0, (stocks[posOutletId]?.[item.productId] || 0) - item.qty);
           await client.from('product_stocks').upsert({
-            outlet_id: activeOutletId,
+            outlet_id: posOutletId,
             product_id: item.productId,
             stock: nextProdStock
           });
         }
         for (const req of requiredIngredients) {
-          const nextIngStock = Math.max(0, (ingredientStocks[activeOutletId]?.[req.ingredientId] || 0) - req.qty);
+          const nextIngStock = Math.max(0, (ingredientStocks[posOutletId]?.[req.ingredientId] || 0) - req.qty);
           await client.from('ingredient_stocks').upsert({
-            outlet_id: activeOutletId,
+            outlet_id: posOutletId,
             ingredient_id: req.ingredientId,
             stock: nextIngStock
           });
@@ -695,19 +706,21 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   };
 
   const finalizeCheckout = (txId: string, payload: any, txTimestamp?: string): Transaction => {
+    const posOutletId = payload.outletId || (activeOutletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : activeOutletId);
+
     // 1. Deduct Product Stocks
     const newStocks = { ...stocks };
-    if (!newStocks[activeOutletId]) newStocks[activeOutletId] = {};
+    if (!newStocks[posOutletId]) newStocks[posOutletId] = {};
     cart.forEach(item => {
-      newStocks[activeOutletId][item.productId] = Math.max(0, (newStocks[activeOutletId][item.productId] || 0) - item.qty);
+      newStocks[posOutletId][item.productId] = Math.max(0, (newStocks[posOutletId][item.productId] || 0) - item.qty);
     });
     setStocks(newStocks);
 
     // 2. Deduct Ingredient Stocks
     const newIStocks = { ...ingredientStocks };
-    if (!newIStocks[activeOutletId]) newIStocks[activeOutletId] = {};
+    if (!newIStocks[posOutletId]) newIStocks[posOutletId] = {};
     payload.requiredIngredients.forEach((ing: any) => {
-      newIStocks[activeOutletId][ing.ingredientId] = Math.max(0, (newIStocks[activeOutletId][ing.ingredientId] || 0) - ing.qty);
+      newIStocks[posOutletId][ing.ingredientId] = Math.max(0, (newIStocks[posOutletId][ing.ingredientId] || 0) - ing.qty);
     });
     setIngredientStocks(newIStocks);
 

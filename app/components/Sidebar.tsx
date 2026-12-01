@@ -57,7 +57,7 @@ export default function Sidebar() {
           <div>
             <span className="font-extrabold text-slate-900 text-sm tracking-tight block">Kodpen Coffee</span>
             <span className="text-[10px] text-slate-500 block truncate max-w-[150px]">
-              {isSuperadmin ? 'Semua Outlet' : activeOutlet?.name}
+              {activeOutletId === 'ALL' ? `Semua Outlet (${outlets.length} Cabang)` : activeOutlet?.name}
             </span>
           </div>
         </div>
@@ -103,7 +103,7 @@ export default function Sidebar() {
             <div className="overflow-hidden">
               <h1 className="font-extrabold text-slate-900 text-base tracking-tight leading-tight">Kodpen Coffee</h1>
               <p className="text-[11px] text-slate-500 font-medium truncate">
-                {isSuperadmin ? 'Superadmin POS' : activeOutlet?.name}
+                {activeOutletId === 'ALL' ? `Semua Outlet (${outlets.length} Cabang)` : activeOutlet?.name || 'Superadmin POS'}
               </p>
             </div>
           </div>

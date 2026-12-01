@@ -77,10 +77,6 @@ export default function ReceiptModal() {
               <span className="text-slate-500">Subtotal:</span>
               <span>{formatRupiah(activeReceiptTx.subtotal)}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">PPN (10%):</span>
-              <span>{formatRupiah(activeReceiptTx.tax)}</span>
-            </div>
             <div className="flex justify-between font-bold text-xs pt-1 border-t border-slate-200">
               <span>TOTAL:</span>
               <span className="text-indigo-600">{formatRupiah(activeReceiptTx.total)}</span>
