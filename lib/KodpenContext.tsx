@@ -75,6 +75,7 @@ interface KodpenContextType {
   handleAdjustProductStock: (outletId: string, productId: string, delta: number) => Promise<void>;
   handleSetProductStock: (outletId: string, productId: string, newStock: number) => Promise<void>;
   handleAdjustIngredientStock: (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => Promise<void>;
+  handleSetIngredientStock: (outletId: string, ingredientId: string, newStock: number, note?: string) => Promise<void>;
   handleSaveUser: (data: any) => Promise<void>;
   handleToggleUserStatus: (u: UserType) => Promise<void>;
   handleDeleteUser: (id: string) => Promise<void>;
@@ -915,11 +916,16 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     await persistProductStock(outletId, productId, updated);
   };
 
-  const handleAdjustIngredientStock = async (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => {
+  const persistIngredientStock = async (
+    outletId: string,
+    ingredientId: string,
+    updated: number,
+    delta: number,
+    type: string,
+    note?: string
+  ) => {
     const newIStocks = { ...ingredientStocks };
     if (!newIStocks[outletId]) newIStocks[outletId] = {};
-    const current = newIStocks[outletId][ingredientId] || 0;
-    const updated = Math.max(0, current + delta);
     newIStocks[outletId][ingredientId] = updated;
     setIngredientStocks(newIStocks);
 
@@ -960,6 +966,19 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
     saveStateLocally({ ingredientStocks: newIStocks, ingredientLogs: updatedLogs });
     showToast(`Stok bahan "${ing?.name}" berhasil disesuaikan!`, 'success');
+  };
+
+  const handleAdjustIngredientStock = async (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => {
+    const current = ingredientStocks[outletId]?.[ingredientId] || 0;
+    const updated = Math.max(0, current + delta);
+    await persistIngredientStock(outletId, ingredientId, updated, delta, type, note);
+  };
+
+  const handleSetIngredientStock = async (outletId: string, ingredientId: string, newStock: number, note?: string) => {
+    const current = ingredientStocks[outletId]?.[ingredientId] || 0;
+    const updated = Math.max(0, Number(newStock) || 0);
+    const delta = updated - current;
+    await persistIngredientStock(outletId, ingredientId, updated, delta, 'Koreksi Stok (=)', note || `Set stok menjadi ${updated}`);
   };
 
   // User Mutators
@@ -1096,6 +1115,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleAdjustProductStock,
         handleSetProductStock,
         handleAdjustIngredientStock,
+        handleSetIngredientStock,
         handleSaveUser,
         handleToggleUserStatus,
         handleDeleteUser,

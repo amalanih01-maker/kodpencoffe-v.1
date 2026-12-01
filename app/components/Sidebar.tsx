@@ -32,7 +32,7 @@ export default function Sidebar() {
     { href: '/transaksi', label: 'Mode Kasir (POS)', icon: ShoppingCart },
     { href: '/riwayat', label: 'Riwayat Transaksi', icon: Receipt },
     { href: '/kelola_barang', label: 'Master Produk & Resep', icon: Package },
-    { href: '/kelola_shop', label: 'Manajemen Stok & Bahan', icon: Boxes },
+    { href: '/kelola_shop', label: 'Stok Bahan Baku', icon: Boxes },
   ];
 
   const adminNavItems = [

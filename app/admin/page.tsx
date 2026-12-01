@@ -141,8 +141,8 @@ export default function AdminPage() {
               <Boxes className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-bold text-slate-900 text-xs group-hover:text-indigo-600 transition">Manajemen Stok & Bahan</h4>
-              <p className="text-[11px] text-slate-400">Restock & cek inventaris</p>
+              <h4 className="font-bold text-slate-900 text-xs group-hover:text-indigo-600 transition">Stok Bahan Baku</h4>
+              <p className="text-[11px] text-slate-400">Kelola stok bahan per outlet</p>
             </div>
           </div>
           <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition" />

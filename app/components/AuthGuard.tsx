@@ -14,13 +14,20 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const isLoginPage = pathname === '/login';
+  const isPosMode = pathname === '/' || pathname === '/transaksi' || pathname === '/shop';
+  const isKasir = currentUser?.role !== 'SUPERADMIN';
 
   useEffect(() => {
     if (authLoading) return;
     if (!currentUser && !isLoginPage) {
       router.replace('/login');
+      return;
     }
-  }, [currentUser, authLoading, isLoginPage, router]);
+    // User Kasir hanya boleh mengakses Mode Kasir (POS)
+    if (currentUser && isKasir && !isLoginPage && !isPosMode) {
+      router.replace('/transaksi');
+    }
+  }, [currentUser, authLoading, isLoginPage, isKasir, isPosMode, router]);
 
   if (authLoading) {
     return (
@@ -38,8 +45,16 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Halaman Login terpisah sepenuhnya (tanpa Sidebar & Header dashboard)
-  if (isLoginPage) {
+  if (currentUser && isKasir && !isLoginPage && !isPosMode) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+      </div>
+    );
+  }
+
+  // Halaman Login & Mode Kasir (POS) tampil full-screen tanpa Sidebar Dashboard
+  if (isLoginPage || isPosMode || isKasir) {
     return (
       <ClientErrorBoundary>
         {children}
@@ -47,7 +62,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Layout Dashboard & Kasir (hanya tampil setelah login)
+  // Layout Dashboard Superadmin (Sidebar + Header)
   return (
     <div className="flex flex-col lg:flex-row min-h-screen">
       <Sidebar />
