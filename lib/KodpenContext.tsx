@@ -78,6 +78,7 @@ interface KodpenContextType {
   handleToggleUserStatus: (u: UserType) => Promise<void>;
   handleDeleteUser: (id: string) => Promise<void>;
   handleLogout: () => void;
+  authLoading: boolean;
   syncFromSupabase: (showNotify?: boolean) => Promise<void>;
   syncLocalTransactionsToSupabase: () => Promise<void>;
   isSyncing: boolean;
@@ -105,17 +106,22 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   const [ingredientLogs, setIngredientLogs] = useState<IngredientLog[]>(SeedIngredientLogs);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
 
-  const [currentUser, setCurrentUser] = useState<UserType | null>(() => {
+  const [currentUser, setCurrentUserState] = useState<UserType | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+
+  const setCurrentUser = (u: UserType | null) => {
+    setCurrentUserState(u);
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem(CURRENT_USER_KEY);
-      if (saved) {
-        try {
-          return JSON.parse(saved);
-        } catch (e) {}
+      if (u) {
+        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(u));
+      } else {
+        localStorage.removeItem(CURRENT_USER_KEY);
       }
     }
-    return SeedUsers[0] || null;
-  });
+    if (u && u.outlet_id) {
+      setActiveOutletId(u.outlet_id);
+    }
+  };
 
   const [activeOutletId, setActiveOutletId] = useState<string>('OUTLET_1');
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -133,6 +139,17 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   // 1. Initial Load from LocalStorage
   useEffect(() => {
     if (typeof window !== 'undefined') {
+      const savedUser = localStorage.getItem(CURRENT_USER_KEY);
+      if (savedUser) {
+        try {
+          const parsedUser = JSON.parse(savedUser);
+          if (parsedUser && parsedUser.id) {
+            setCurrentUserState(parsedUser);
+            if (parsedUser.outlet_id) setActiveOutletId(parsedUser.outlet_id);
+          }
+        } catch (e) {}
+      }
+
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (saved) {
         try {
@@ -150,6 +167,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      setAuthLoading(false);
+
       // Supabase initial test
       const client = getSupabaseClient();
       if (client) {
@@ -158,20 +177,6 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       }
     }
   }, []);
-
-  // Sync activeOutletId when user changes
-  useEffect(() => {
-    if (currentUser && currentUser.outlet_id) {
-      setActiveOutletId(currentUser.outlet_id);
-    }
-    if (typeof window !== 'undefined') {
-      if (currentUser) {
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentUser));
-      } else {
-        localStorage.removeItem(CURRENT_USER_KEY);
-      }
-    }
-  }, [currentUser]);
 
   // Persist State Locally
   const saveStateLocally = (overrides?: Partial<{
@@ -927,6 +932,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleToggleUserStatus,
         handleDeleteUser,
         handleLogout,
+        authLoading,
         syncFromSupabase,
         syncLocalTransactionsToSupabase,
         isSyncing,
