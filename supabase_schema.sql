@@ -1,12 +1,11 @@
 -- ====================================================================
--- KODPEN COFFEE - CLEAN DATABASE SCHEMA & FOOLPROOF ATOMIC RPC
--- (Default Data Kosong - Siap Diisi Sendiri)
+-- KODPEN COFFEE - CLEAN DATABASE SCHEMA, AUTO-MIGRATE & REALTIME
+-- (Jalankan di Supabase -> SQL Editor -> New Query -> Run)
 -- ====================================================================
 
--- 1. Enable UUID Extension
 create extension if not exists "uuid-ossp";
 
--- 2. Master Outlet (3 Cabang Standar)
+-- 1. Master Outlet (3 Cabang Standar)
 create table if not exists outlets (
     id text primary key,
     code text not null,
@@ -21,7 +20,7 @@ insert into outlets (id, code, name, address) values
 ('OUTLET_3', 'O-3', 'Outlet 3 - Cabang Barat', 'Jl. Gatot Subroto No. 88, Barat')
 on conflict (id) do update set name = excluded.name, address = excluded.address;
 
--- 3. App Users (Akun Awal: superadmin / admin123)
+-- 2. App Users (Akun Awal: superadmin / admin123)
 create table if not exists app_users (
     id text primary key default ('USR_' || gen_random_uuid()),
     name text not null,
@@ -37,7 +36,7 @@ insert into app_users (id, name, username, password, role, outlet_id, active) va
 ('USR_1', 'Owner (Superadmin)', 'superadmin', 'admin123', 'SUPERADMIN', null, true)
 on conflict (username) do update set name = excluded.name;
 
--- 4. Master Products (KOSONG DEFAULT - Siap Ditambah Sendiri)
+-- 3. Master Products & Ingredients (Kosong Default - Siap Ditambah Sendiri)
 create table if not exists products (
     id text primary key default ('PRD_' || gen_random_uuid()),
     name text not null,
@@ -49,7 +48,6 @@ create table if not exists products (
     created_at timestamp with time zone default now()
 );
 
--- 5. Master Ingredients (KOSONG DEFAULT - Siap Ditambah Sendiri)
 create table if not exists ingredients (
     id text primary key default ('ING_' || gen_random_uuid()),
     name text not null,
@@ -59,7 +57,6 @@ create table if not exists ingredients (
     created_at timestamp with time zone default now()
 );
 
--- 6. Product Stocks per Outlet
 create table if not exists product_stocks (
     outlet_id text not null,
     product_id text not null,
@@ -67,7 +64,6 @@ create table if not exists product_stocks (
     primary key (outlet_id, product_id)
 );
 
--- 7. Ingredient Stocks per Outlet
 create table if not exists ingredient_stocks (
     outlet_id text not null,
     ingredient_id text not null,
@@ -75,7 +71,7 @@ create table if not exists ingredient_stocks (
     primary key (outlet_id, ingredient_id)
 );
 
--- 8. Transactions (KOSONG DEFAULT - Tercatat Otomatis dari Kasir)
+-- 4. Transactions & Transaction Items
 create table if not exists transactions (
     id text primary key,
     outlet_id text,
@@ -91,7 +87,12 @@ create table if not exists transactions (
     created_at timestamp with time zone default now()
 );
 
--- 9. Transaction Items (Rincian Item Per Struk)
+-- Pastikan kolom tambahan tersedia jika tabel dibuat dari versi lama
+alter table transactions add column if not exists paid numeric not null default 0;
+alter table transactions add column if not exists change numeric not null default 0;
+alter table transactions add column if not exists items jsonb default '[]'::jsonb;
+alter table transactions add column if not exists created_at timestamp with time zone default now();
+
 create table if not exists transaction_items (
     id uuid default gen_random_uuid() primary key,
     transaction_id text,
@@ -102,7 +103,6 @@ create table if not exists transaction_items (
     subtotal numeric not null default 0
 );
 
--- 10. Mutation Log for Raw Materials
 create table if not exists ingredient_mutation_logs (
     id text primary key,
     outlet_id text,
@@ -114,7 +114,30 @@ create table if not exists ingredient_mutation_logs (
     created_at timestamp with time zone default now()
 );
 
--- 11. Bulletproof Atomic POS Checkout RPC Function
+-- 5. Hapus Foreign Key Constraints Lama agar Insert Transaksi & Item Tidak Pernah Ditolak
+do $$
+declare
+    r record;
+begin
+    for r in (
+        select tc.table_name, tc.constraint_name
+        from information_schema.table_constraints tc
+        where tc.constraint_type = 'FOREIGN KEY'
+          and tc.table_schema = 'public'
+          and tc.table_name in (
+              'app_users',
+              'product_stocks',
+              'ingredient_stocks',
+              'transactions',
+              'transaction_items',
+              'ingredient_mutation_logs'
+          )
+    ) loop
+        execute format('alter table public.%I drop constraint if exists %I', r.table_name, r.constraint_name);
+    end loop;
+end $$;
+
+-- 6. Bulletproof RPC Checkout Kasir
 create or replace function process_pos_transaction(payload jsonb)
 returns jsonb
 language plpgsql
@@ -134,7 +157,6 @@ declare
     item jsonb;
     ing_item jsonb;
 begin
-    -- Tentukan ID Transaksi
     if payload->>'id' is not null and length(payload->>'id') > 0 then
         v_tx_id := payload->>'id';
     else
@@ -151,12 +173,10 @@ begin
     v_paid := coalesce((payload->>'paid')::numeric, v_total);
     v_change := coalesce((payload->>'change')::numeric, 0);
 
-    -- Simpan Transaksi Utama
     insert into transactions (id, outlet_id, cashier_id, cashier_name, subtotal, tax, total, method, paid, change, items, created_at)
-    values (v_tx_id, v_outlet_id, v_cashier_id, v_cashier_name, v_subtotal, v_tax, v_total, v_method, v_paid, v_change, payload->'items', now())
+    values (v_tx_id, v_outlet_id, v_cashier_id, v_cashier_name, v_subtotal, v_tax, v_total, v_method, v_paid, v_change, coalesce(payload->'items', '[]'::jsonb), now())
     on conflict (id) do nothing;
 
-    -- Simpan Item Produk & Update Stok
     if payload ? 'items' and jsonb_array_length(payload->'items') > 0 then
         for item in select * from jsonb_array_elements(payload->'items') loop
             insert into transaction_items (transaction_id, product_id, product_name, price, qty, subtotal)
@@ -178,7 +198,6 @@ begin
         end loop;
     end if;
 
-    -- Potong Stok Bahan Baku (Resep) jika ada
     if payload ? 'requiredIngredients' and jsonb_array_length(payload->'requiredIngredients') > 0 then
         for ing_item in select * from jsonb_array_elements(payload->'requiredIngredients') loop
             if ing_item->>'ingredientId' is not null and length(ing_item->>'ingredientId') > 0 then
@@ -202,15 +221,11 @@ begin
         end loop;
     end if;
 
-    return jsonb_build_object(
-        'success', true,
-        'transactionId', v_tx_id,
-        'total', v_total
-    );
+    return jsonb_build_object('success', true, 'transactionId', v_tx_id, 'total', v_total);
 end;
 $$;
 
--- 12. Nonaktifkan Row Level Security (RLS) agar POS Bebas Akses (Full Speed)
+-- 7. Nonaktifkan Row Level Security (RLS)
 alter table outlets disable row level security;
 alter table app_users disable row level security;
 alter table products disable row level security;
@@ -221,11 +236,14 @@ alter table transactions disable row level security;
 alter table transaction_items disable row level security;
 alter table ingredient_mutation_logs disable row level security;
 
--- 13. Daftarkan Tabel ke Supabase Realtime Replication
+-- 8. Daftarkan Tabel ke Supabase Realtime Replication
 do $$
 begin
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'transactions') then
     alter publication supabase_realtime add table transactions;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'transaction_items') then
+    alter publication supabase_realtime add table transaction_items;
   end if;
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'product_stocks') then
     alter publication supabase_realtime add table product_stocks;

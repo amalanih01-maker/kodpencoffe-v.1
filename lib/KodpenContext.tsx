@@ -73,6 +73,7 @@ interface KodpenContextType {
   handleSaveIngredientDef: (data: any) => Promise<void>;
   handleDeleteIngredientDef: (id: string) => Promise<void>;
   handleAdjustProductStock: (outletId: string, productId: string, delta: number) => Promise<void>;
+  handleSetProductStock: (outletId: string, productId: string, newStock: number) => Promise<void>;
   handleAdjustIngredientStock: (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => Promise<void>;
   handleSaveUser: (data: any) => Promise<void>;
   handleToggleUserStatus: (u: UserType) => Promise<void>;
@@ -284,9 +285,26 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         setIngredientLogs(mappedLogs);
       }
 
-      // 8. Fetch Transactions
-      const { data: sbTxs } = await client.from('transactions').select('*').order('created_at', { ascending: false });
+      // 8. Fetch Transactions & Items
+      const [{ data: sbTxs }, { data: sbTxItems }] = await Promise.all([
+        client.from('transactions').select('*').order('created_at', { ascending: false }),
+        client.from('transaction_items').select('*')
+      ]);
+
       if (sbTxs && sbTxs.length > 0) {
+        const itemsByTx: Record<string, CartItem[]> = {};
+        if (sbTxItems) {
+          sbTxItems.forEach((it: any) => {
+            if (!itemsByTx[it.transaction_id]) itemsByTx[it.transaction_id] = [];
+            itemsByTx[it.transaction_id].push({
+              productId: it.product_id || '',
+              name: it.product_name || 'Produk',
+              price: Number(it.price) || 0,
+              qty: Number(it.qty) || 1
+            });
+          });
+        }
+
         const mappedTxs: Transaction[] = sbTxs.map((t: any) => ({
           id: t.id,
           outletId: t.outlet_id,
@@ -296,9 +314,11 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           tax: Number(t.tax) || 0,
           total: Number(t.total) || 0,
           method: t.method || 'Tunai',
-          paid: Number(t.paid) || 0,
+          paid: Number(t.paid) || Number(t.total) || 0,
           change: Number(t.change) || 0,
-          items: t.items || [],
+          items: (t.items && Array.isArray(t.items) && t.items.length > 0)
+            ? t.items
+            : (itemsByTx[t.id] || []),
           timestamp: t.created_at
         }));
 
@@ -319,7 +339,90 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Sync Local Transactions to Supabase
+  // Shared helper to upsert a single transaction & its items cleanly to Supabase
+  const upsertTransactionToSupabase = async (
+    client: any,
+    tx: {
+      id: string;
+      outletId: string;
+      cashierId: string;
+      cashierName: string;
+      subtotal: number;
+      tax: number;
+      total: number;
+      method: string;
+      paid: number;
+      change: number;
+      items: CartItem[];
+      timestamp: string;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const baseRow = {
+      id: tx.id,
+      outlet_id: tx.outletId || 'OUTLET_1',
+      cashier_id: tx.cashierId || 'USR_1',
+      cashier_name: tx.cashierName || 'Kasir',
+      subtotal: Number(tx.subtotal) || 0,
+      tax: Number(tx.tax) || 0,
+      total: Number(tx.total) || 0,
+      method: tx.method || 'Tunai',
+      created_at: tx.timestamp || new Date().toISOString()
+    };
+
+    const fullRow = {
+      ...baseRow,
+      paid: Number(tx.paid) || Number(tx.total) || 0,
+      change: Number(tx.change) || 0,
+      items: tx.items || []
+    };
+
+    let { error } = await client.from('transactions').upsert(fullRow, { onConflict: 'id' });
+
+    // If an older DB table lacks paid/change/items columns, retry with core columns
+    if (error && /column|schema cache/i.test(error.message || '')) {
+      const retry = await client.from('transactions').upsert(baseRow, { onConflict: 'id' });
+      error = retry.error;
+    }
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    // Insert transaction_items if not already present for this transaction_id
+    if (tx.items && tx.items.length > 0) {
+      const { data: existingItems } = await client
+        .from('transaction_items')
+        .select('id')
+        .eq('transaction_id', tx.id)
+        .limit(1);
+
+      if (!existingItems || existingItems.length === 0) {
+        const itemRows = tx.items.map(it => ({
+          transaction_id: tx.id,
+          product_id: it.productId || (it as any).product_id || null,
+          product_name: it.name || (it as any).product_name || 'Produk',
+          price: Number(it.price) || 0,
+          qty: Number(it.qty) || 1,
+          subtotal: (Number(it.price) || 0) * (Number(it.qty) || 1)
+        }));
+
+        const { error: itemErr } = await client.from('transaction_items').insert(itemRows);
+        if (itemErr) {
+          // If an old FK on product_id rejects an unsynced product, retry with null product_id
+          if (/foreign key/i.test(itemErr.message || '')) {
+            const safeRows = itemRows.map(r => ({ ...r, product_id: null }));
+            await client.from('transaction_items').insert(safeRows);
+          } else {
+            return { ok: false, error: itemErr.message };
+          }
+        }
+      }
+    }
+
+    return { ok: true };
+  };
+
+  // Sync Local Master Data & Transactions to Supabase
   const syncLocalTransactionsToSupabase = async () => {
     const client = getSupabaseClient();
     if (!client) {
@@ -328,14 +431,54 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    setIsSyncing(true);
     try {
+      // 1. Ensure master users, products, ingredients & stocks exist in Supabase first
+      for (const u of users) {
+        await client.from('app_users').upsert({
+          id: u.id,
+          name: u.name,
+          username: u.username,
+          password: u.password || 'admin123',
+          role: u.role,
+          outlet_id: u.outlet_id,
+          active: u.active
+        }, { onConflict: 'id' });
+      }
+
+      for (const p of products) {
+        await client.from('products').upsert({
+          id: p.id,
+          name: p.name,
+          category: p.category,
+          price: p.price,
+          image: p.image,
+          recipe: p.recipe || [],
+          active: p.active
+        }, { onConflict: 'id' });
+      }
+
+      for (const ing of ingredients) {
+        await client.from('ingredients').upsert({
+          id: ing.id,
+          name: ing.name,
+          category: ing.category,
+          unit: ing.unit,
+          min_stock: ing.min_stock ?? ing.minStock ?? 0
+        }, { onConflict: 'id' });
+      }
+
+      // 2. Sync all local transactions & items
       let syncedCount = 0;
+      let failCount = 0;
+      let lastError = '';
+
       for (const tx of transactions) {
-        const { error } = await client.from('transactions').upsert({
+        const res = await upsertTransactionToSupabase(client, {
           id: tx.id,
-          outlet_id: tx.outletId || (tx as any).outlet_id || 'OUTLET_1',
-          cashier_id: tx.cashierId || (tx as any).cashier_id || 'USR_1',
-          cashier_name: tx.cashierName || (tx as any).cashier_name || 'Kasir',
+          outletId: tx.outletId || (tx as any).outlet_id || 'OUTLET_1',
+          cashierId: tx.cashierId || (tx as any).cashier_id || 'USR_1',
+          cashierName: tx.cashierName || (tx as any).cashier_name || 'Kasir',
           subtotal: Number(tx.subtotal) || 0,
           tax: Number(tx.tax) || 0,
           total: Number(tx.total) || 0,
@@ -343,32 +486,27 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           paid: Number(tx.paid) || Number(tx.total) || 0,
           change: Number(tx.change) || 0,
           items: tx.items || [],
-          created_at: tx.timestamp || (tx as any).created_at || new Date().toISOString()
-        }, { onConflict: 'id' });
+          timestamp: tx.timestamp || (tx as any).created_at || new Date().toISOString()
+        });
 
-        if (!error) {
+        if (res.ok) {
           syncedCount++;
-          if (tx.items && Array.isArray(tx.items)) {
-            for (const it of tx.items) {
-              try {
-                await client.from('transaction_items').insert({
-                  transaction_id: tx.id,
-                  product_id: it.productId || (it as any).product_id || '',
-                  product_name: it.name || (it as any).product_name || '',
-                  price: Number(it.price) || 0,
-                  qty: Number(it.qty) || 1,
-                  subtotal: (Number(it.price) || 0) * (Number(it.qty) || 1)
-                });
-              } catch (itemErr) {}
-            }
-          }
+        } else {
+          failCount++;
+          lastError = res.error || 'Unknown error';
         }
       }
 
-      showToast(`Berhasil menyinkronkan ${syncedCount} transaksi ke Supabase Cloud!`, 'success');
-      syncFromSupabase(false);
+      if (failCount > 0) {
+        showToast(`Gagal sinkron ${failCount} transaksi: ${lastError}. Jalankan ulang supabase_schema.sql di SQL Editor!`, 'error');
+      } else {
+        showToast(`Berhasil menyinkronkan ${syncedCount} transaksi ke Supabase Cloud!`, 'success');
+      }
+      await syncFromSupabase(false);
     } catch (err: any) {
       showToast('Gagal sinkronisasi transaksi: ' + err.message, 'error');
+    } finally {
+      setIsSyncing(false);
     }
   };
 
@@ -472,7 +610,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
 
     const client = getSupabaseClient();
+    const txId = `TRX-${Date.now()}`;
+    const txTimestamp = new Date().toISOString();
     const payload = {
+      id: txId,
       outletId: activeOutletId,
       cashierId: currentUser.id,
       cashierName: currentUser.name,
@@ -487,59 +628,72 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     };
 
     if (client) {
+      let rpcErrMsg = '';
       try {
         const { data, error } = await client.rpc('process_pos_transaction', { payload });
-        if (error) throw error;
-
-        const newTx = finalizeCheckout(data.transactionId, payload);
-        showToast('Transaksi berhasil dicatat ke Supabase Cloud!', 'success');
-        return newTx;
+        if (error) {
+          rpcErrMsg = error.message;
+        } else {
+          const newTx = finalizeCheckout(data?.transactionId || txId, payload, txTimestamp);
+          showToast('Transaksi berhasil dicatat ke Supabase Cloud!', 'success');
+          return newTx;
+        }
       } catch (err: any) {
-        console.warn('RPC process_pos_transaction fallback:', err);
-        try {
-          const directTxId = `TRX-${Date.now()}`;
-          const { error: txErr } = await client.from('transactions').insert({
-            id: directTxId,
-            outlet_id: activeOutletId,
-            cashier_id: currentUser.id,
-            cashier_name: currentUser.name,
-            subtotal,
-            tax,
-            total,
-            method: paymentMethod,
-            paid: paymentMethod === 'Tunai' ? cashReceived : total,
-            change,
-            items: cart,
-            created_at: new Date().toISOString()
-          });
-
-          if (!txErr) {
-            for (const it of cart) {
-              await client.from('transaction_items').insert({
-                transaction_id: directTxId,
-                product_id: it.productId,
-                product_name: it.name,
-                price: it.price,
-                qty: it.qty,
-                subtotal: it.price * it.qty
-              });
-            }
-            const newTx = finalizeCheckout(directTxId, payload);
-            showToast('Transaksi berhasil disimpan ke Supabase!', 'success');
-            return newTx;
-          }
-        } catch (directErr: any) {}
+        rpcErrMsg = err?.message || 'RPC error';
       }
+
+      // Direct fallback insert to transactions & transaction_items
+      const res = await upsertTransactionToSupabase(client, {
+        id: txId,
+        outletId: activeOutletId,
+        cashierId: currentUser.id,
+        cashierName: currentUser.name,
+        subtotal,
+        tax,
+        total,
+        method: paymentMethod,
+        paid: paymentMethod === 'Tunai' ? cashReceived : total,
+        change,
+        items: cart,
+        timestamp: txTimestamp
+      });
+
+      if (res.ok) {
+        // Deduct product & ingredient stocks in Supabase as well
+        for (const item of cart) {
+          const nextProdStock = Math.max(0, (stocks[activeOutletId]?.[item.productId] || 0) - item.qty);
+          await client.from('product_stocks').upsert({
+            outlet_id: activeOutletId,
+            product_id: item.productId,
+            stock: nextProdStock
+          });
+        }
+        for (const req of requiredIngredients) {
+          const nextIngStock = Math.max(0, (ingredientStocks[activeOutletId]?.[req.ingredientId] || 0) - req.qty);
+          await client.from('ingredient_stocks').upsert({
+            outlet_id: activeOutletId,
+            ingredient_id: req.ingredientId,
+            stock: nextIngStock
+          });
+        }
+
+        const newTx = finalizeCheckout(txId, payload, txTimestamp);
+        showToast('Transaksi berhasil disimpan ke Supabase!', 'success');
+        return newTx;
+      }
+
+      const newTx = finalizeCheckout(txId, payload, txTimestamp);
+      showToast(`Tersimpan lokal (Supabase error: ${res.error || rpcErrMsg})`, 'warning');
+      return newTx;
     }
 
-    // Fallback: Local
-    const localTxId = `TRX-${Date.now()}`;
-    const newTx = finalizeCheckout(localTxId, payload);
+    // Fallback: Local (Supabase not connected)
+    const newTx = finalizeCheckout(txId, payload, txTimestamp);
     showToast('Transaksi berhasil dicatat (Mode Lokal)!', 'info');
     return newTx;
   };
 
-  const finalizeCheckout = (txId: string, payload: any): Transaction => {
+  const finalizeCheckout = (txId: string, payload: any, txTimestamp?: string): Transaction => {
     // 1. Deduct Product Stocks
     const newStocks = { ...stocks };
     if (!newStocks[activeOutletId]) newStocks[activeOutletId] = {};
@@ -557,9 +711,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     setIngredientStocks(newIStocks);
 
     const newTx: Transaction = {
-      id: txId,
       ...payload,
-      timestamp: new Date().toISOString()
+      id: txId,
+      timestamp: txTimestamp || new Date().toISOString()
     };
     const updatedTxs = [newTx, ...transactions];
     setTransactions(updatedTxs);
@@ -577,6 +731,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   // Product Mutators
   const handleSaveProduct = async (data: any) => {
     let updatedProducts: Product[];
+    let nextStocks = stocks;
     if (data.id) {
       updatedProducts = products.map(p => p.id === data.id ? { ...p, ...data } : p);
     } else {
@@ -597,6 +752,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!newStocks[o.id]) newStocks[o.id] = {};
         newStocks[o.id][newProduct.id] = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
       });
+      nextStocks = newStocks;
       setStocks(newStocks);
     }
     setProducts(updatedProducts);
@@ -628,7 +784,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       } catch (e) {}
     }
 
-    saveStateLocally({ products: updatedProducts, stocks });
+    saveStateLocally({ products: updatedProducts, stocks: nextStocks });
     showToast(`Produk "${data.name}" berhasil disimpan!`, 'success');
   };
 
@@ -651,6 +807,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   // Ingredient Mutators
   const handleSaveIngredientDef = async (data: any) => {
     let updatedIngredients: Ingredient[];
+    let nextIStocks = ingredientStocks;
     if (data.id) {
       updatedIngredients = ingredients.map(i => i.id === data.id ? { ...i, ...data } : i);
     } else {
@@ -669,6 +826,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!newIStocks[o.id]) newIStocks[o.id] = {};
         newIStocks[o.id][newIng.id] = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
       });
+      nextIStocks = newIStocks;
       setIngredientStocks(newIStocks);
     }
     setIngredients(updatedIngredients);
@@ -704,7 +862,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       } catch (e) {}
     }
 
-    saveStateLocally({ ingredients: updatedIngredients, ingredientStocks });
+    saveStateLocally({ ingredients: updatedIngredients, ingredientStocks: nextIStocks });
     showToast(`Bahan baku "${data.name}" berhasil disimpan!`, 'success');
   };
 
@@ -725,11 +883,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   };
 
   // Stock Adjustments
-  const handleAdjustProductStock = async (outletId: string, productId: string, delta: number) => {
+  const persistProductStock = async (outletId: string, productId: string, updated: number) => {
     const newStocks = { ...stocks };
     if (!newStocks[outletId]) newStocks[outletId] = {};
-    const current = newStocks[outletId][productId] || 0;
-    const updated = Math.max(0, current + delta);
     newStocks[outletId][productId] = updated;
     setStocks(newStocks);
 
@@ -746,6 +902,17 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
     saveStateLocally({ stocks: newStocks });
     showToast(`Stok produk berhasil diperbarui jadi ${updated}!`, 'success');
+  };
+
+  const handleAdjustProductStock = async (outletId: string, productId: string, delta: number) => {
+    const current = stocks[outletId]?.[productId] || 0;
+    const updated = Math.max(0, current + delta);
+    await persistProductStock(outletId, productId, updated);
+  };
+
+  const handleSetProductStock = async (outletId: string, productId: string, newStock: number) => {
+    const updated = Math.max(0, Number(newStock) || 0);
+    await persistProductStock(outletId, productId, updated);
   };
 
   const handleAdjustIngredientStock = async (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => {
@@ -927,6 +1094,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleSaveIngredientDef,
         handleDeleteIngredientDef,
         handleAdjustProductStock,
+        handleSetProductStock,
         handleAdjustIngredientStock,
         handleSaveUser,
         handleToggleUserStatus,

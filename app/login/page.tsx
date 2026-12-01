@@ -3,18 +3,15 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Coffee, Lock, User, LogIn, Database, ArrowRight } from 'lucide-react';
+import { Coffee, Lock, User, LogIn, ArrowRight } from 'lucide-react';
 import { useKodpen } from '@/lib/KodpenContext';
 
 export default function LoginPage() {
   const {
     users,
-    outlets,
     currentUser,
     setCurrentUser,
-    showToast,
-    isSupabaseConnected,
-    setIsSupabaseModalOpen
+    showToast
   } = useKodpen();
   const router = useRouter();
 
@@ -41,18 +38,6 @@ export default function LoginPage() {
     showToast(`Selamat datang, ${found.name}!`, 'success');
     router.push(found.role === 'SUPERADMIN' ? '/admin' : '/transaksi');
   };
-
-  const handleQuickLogin = (u: any) => {
-    if (!u.active) {
-      showToast('Akun ini sedang dinonaktifkan!', 'warning');
-      return;
-    }
-    setCurrentUser(u);
-    showToast(`Login cepat sebagai ${u.name}!`, 'success');
-    router.push(u.role === 'SUPERADMIN' ? '/admin' : '/transaksi');
-  };
-
-  const activeUsers = users.filter(u => u.active);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
@@ -113,53 +98,6 @@ export default function LoginPage() {
             <LogIn className="w-4 h-4" /> Masuk ke Sistem
           </button>
         </form>
-
-        {/* Quick Shift Login */}
-        {activeUsers.length > 0 && (
-          <div className="pt-4 border-t border-slate-100">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 text-center mb-3">
-              Atau Pilih Akun Pergantian Shift Kasir:
-            </p>
-            <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-              {activeUsers.map(u => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => handleQuickLogin(u)}
-                  className="w-full p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-left flex items-center justify-between transition group"
-                >
-                  <div>
-                    <span className="font-bold text-slate-800 text-xs block group-hover:text-indigo-600 transition">
-                      {u.name}
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {u.role === 'SUPERADMIN' ? 'Semua Outlet (Superadmin)' : outlets.find(o => o.id === u.outlet_id)?.name || 'Kasir'}
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700">
-                    Pilih →
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Database Config Shortcut */}
-        <div className="pt-3 border-t border-slate-100 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setIsSupabaseModalOpen(true)}
-            className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 border transition ${
-              isSupabaseConnected
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" />
-            <span>{isSupabaseConnected ? 'Supabase Terkoneksi' : 'Konfigurasi Database Cloud'}</span>
-          </button>
-        </div>
       </div>
     </div>
   );
