@@ -18,7 +18,7 @@ insert into outlets (id, code, name, address) values
 ('OUTLET_1', 'O-1', 'Outlet 1 - Pusat', 'Jl. Jend. Sudirman No. 10, Pusat Kota'),
 ('OUTLET_2', 'O-2', 'Outlet 2 - Cabang Timur', 'Jl. Raya Ahmad Yani No. 45, Timur'),
 ('OUTLET_3', 'O-3', 'Outlet 3 - Cabang Barat', 'Jl. Gatot Subroto No. 88, Barat')
-on conflict (id) do update set name = excluded.name, address = excluded.address;
+on conflict (id) do nothing;
 
 -- 2. App Users (Akun Awal: superadmin / admin123)
 create table if not exists app_users (
@@ -122,6 +122,19 @@ create table if not exists ingredient_mutation_logs (
     ingredient_name text not null,
     type text not null,
     delta text not null,
+    note text,
+    created_at timestamp with time zone default now()
+);
+
+create table if not exists ingredient_expenses (
+    id text primary key,
+    outlet_id text not null default 'OUTLET_1',
+    ingredient_id text,
+    ingredient_name text not null,
+    qty_note text,
+    amount numeric not null default 0,
+    receipt_image text,
+    created_by text,
     note text,
     created_at timestamp with time zone default now()
 );
@@ -253,6 +266,7 @@ alter table ingredient_stocks disable row level security;
 alter table transactions disable row level security;
 alter table transaction_items disable row level security;
 alter table ingredient_mutation_logs disable row level security;
+alter table ingredient_expenses disable row level security;
 alter table draft_orders disable row level security;
 
 -- 8. Daftarkan Tabel ke Supabase Realtime Replication
@@ -279,7 +293,13 @@ begin
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'app_users') then
     alter publication supabase_realtime add table app_users;
   end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'outlets') then
+    alter publication supabase_realtime add table outlets;
+  end if;
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'draft_orders') then
     alter publication supabase_realtime add table draft_orders;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredient_expenses') then
+    alter publication supabase_realtime add table ingredient_expenses;
   end if;
 end $$;

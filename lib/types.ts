@@ -90,3 +90,16 @@ export interface IngredientLog {
   delta: string;
   note: string;
 }
+
+export interface IngredientExpense {
+  id: string;
+  outletId: string;
+  ingredientId?: string;
+  ingredientName: string;
+  qtyNote: string;
+  amount: number;
+  receiptImage?: string;
+  createdBy: string;
+  note?: string;
+  timestamp: string;
+}

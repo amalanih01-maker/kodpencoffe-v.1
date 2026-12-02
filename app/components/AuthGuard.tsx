@@ -34,24 +34,24 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#050505]">
-        <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-zinc-50">
+        <Loader2 className="w-8 h-8 text-zinc-900 animate-spin" />
       </div>
     );
   }
 
   if (!currentUser && !isLoginPage) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#050505]">
-        <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-zinc-50">
+        <Loader2 className="w-8 h-8 text-zinc-900 animate-spin" />
       </div>
     );
   }
 
   if (currentUser && isKasir && !isLoginPage && !isKasirAllowed) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#050505]">
-        <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-zinc-50">
+        <Loader2 className="w-8 h-8 text-zinc-900 animate-spin" />
       </div>
     );
   }
@@ -68,7 +68,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   // User Kasir di halaman Stok Bahan Baku (/kelola_shop) tetap memakai Top Navbar POS (tanpa Sidebar admin)
   if (isKasir && isStockPage) {
     return (
-      <div className="min-h-screen bg-[#050505] text-zinc-100 flex flex-col">
+      <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col">
         <PosNavbar />
         <main className="flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6">
           <ClientErrorBoundary>
@@ -81,7 +81,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   // Layout Dashboard Superadmin (Sidebar + Header)
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen bg-[#050505]">
+    <div className="flex flex-col lg:flex-row min-h-screen bg-zinc-50 text-zinc-900">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />

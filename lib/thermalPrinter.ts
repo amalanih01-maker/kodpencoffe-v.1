@@ -152,9 +152,15 @@ export function buildEscPosReceipt(
 
   initPrinter();
 
-  // Header
+  const custName = sanitizeAscii(tx.customerName || (tx as any).customer_name || '');
+  const tblNum = sanitizeAscii(tx.tableNumber || (tx as any).table_number || '');
+  const cashier = sanitizeAscii(tx.cashierName || (tx as any).cashier_name || 'Kasir');
+  const items = (tx.items || []) as any[];
+
+  // === BAGIAN 1: CUSTOMER ===
   alignCenter();
   boldOn();
+  pushLine('[1/3] STRUK CUSTOMER');
   sizeHeader();
   pushLine('KODPEN COFFEE');
   sizeNormal();
@@ -167,22 +173,19 @@ export function buildEscPosReceipt(
   alignLeft();
   pushLine(dash);
 
-  // Meta transaksi
   pushLine(padTwoCols('No. Struk:', tx.id, cols));
   pushLine(padTwoCols('Waktu:', formatDateTime(tx.timestamp || ''), cols));
-  pushLine(padTwoCols('Kasir:', tx.cashierName || (tx as any).cashier_name || 'Kasir', cols));
-  if (tx.customerName || (tx as any).customer_name) {
-    pushLine(padTwoCols('Pelanggan:', tx.customerName || (tx as any).customer_name, cols));
+  pushLine(padTwoCols('Kasir:', cashier, cols));
+  if (custName) {
+    pushLine(padTwoCols('Pelanggan:', custName, cols));
   }
-  if (tx.tableNumber || (tx as any).table_number) {
-    pushLine(padTwoCols('No. Meja:', tx.tableNumber || (tx as any).table_number, cols));
+  if (tblNum) {
+    pushLine(padTwoCols('No. Meja:', tblNum, cols));
   }
   pushLine(padTwoCols('Metode:', tx.method || 'Tunai', cols));
   pushLine(dash);
 
-  // Item pesanan
-  const items = tx.items || [];
-  for (const it of items as any[]) {
+  for (const it of items) {
     const itemName = sanitizeAscii(it.name || it.product_name || 'Item');
     const qty = Number(it.qty || 1);
     const price = Number(it.price || 0);
@@ -193,7 +196,6 @@ export function buildEscPosReceipt(
   }
   pushLine(dash);
 
-  // Totals
   pushLine(padTwoCols('Subtotal:', formatRupiah(tx.subtotal || 0), cols));
   boldOn();
   pushLine(padTwoCols('TOTAL:', formatRupiah(tx.total || 0), cols));
@@ -202,11 +204,45 @@ export function buildEscPosReceipt(
   pushLine(padTwoCols('Kembalian:', formatRupiah(tx.change || 0), cols));
   pushLine(dash);
 
-  // Footer
   alignCenter();
   pushLine('Terima kasih atas kunjungan Anda!');
   pushLine('Semoga harimu menyenangkan');
   pushLine('');
+
+  const printTicketCopy = (label: string) => {
+    alignCenter();
+    pushLine('- - - - - POTONG DISINI - - - - -'.slice(0, cols));
+    pushLine('');
+    boldOn();
+    sizeHeader();
+    pushLine(label);
+    sizeNormal();
+    boldOff();
+    pushLine(sanitizeAscii(outlet?.name || 'Cabang POS'));
+    alignLeft();
+    pushLine(dash);
+    pushLine(padTwoCols('No. Struk:', tx.id, cols));
+    pushLine(padTwoCols('Waktu:', formatDateTime(tx.timestamp || ''), cols));
+    if (custName) pushLine(padTwoCols('Pelanggan:', custName, cols));
+    if (tblNum) pushLine(padTwoCols('No. Meja:', tblNum, cols));
+    pushLine(dash);
+    for (const it of items) {
+      const itemName = sanitizeAscii(it.name || it.product_name || 'Item');
+      const qty = Number(it.qty || 1);
+      boldOn();
+      pushLine(padTwoCols(itemName, `${qty}x`, cols));
+      boldOff();
+    }
+    pushLine(dash);
+    pushLine('');
+  };
+
+  // === BAGIAN 2: BARISTA ===
+  printTicketCopy('[2/3] BARISTA');
+
+  // === BAGIAN 3: DAPUR ===
+  printTicketCopy('[3/3] DAPUR');
+
   pushLine('');
   pushLine('');
 
@@ -487,6 +523,14 @@ export function printReceiptViaBrowser(
     })
     .join('');
 
+  const itemsOrderHtml = (tx.items || [])
+    .map((it: any) => {
+      const name = escapeHtml(it.name || it.product_name || 'Item');
+      const qty = Number(it.qty || 1);
+      return `<div class="row bold" style="margin-bottom:2px;"><span>${name}</span><span>${qty}x</span></div>`;
+    })
+    .join('');
+
   const pageWidth = width === '80mm' ? '80mm' : '58mm';
   const contentWidth = width === '80mm' ? '72mm' : '50mm';
 
@@ -517,8 +561,10 @@ export function printReceiptViaBrowser(
     .center { text-align: center; }
     .bold { font-weight: 700; }
     .title { font-size: ${width === '80mm' ? '15px' : '13px'}; font-weight: 800; letter-spacing: 0.5px; }
+    .badge { display: inline-block; border: 1px solid #000; padding: 1px 6px; font-size: 10px; font-weight: 800; margin-bottom: 3px; }
     .sub { font-size: ${width === '80mm' ? '11px' : '10px'}; }
     .divider { border-top: 1px dashed #000; margin: 6px 0; }
+    .cut-line { border-top: 1px dashed #000; margin: 12px 0 8px; padding-top: 4px; text-align: center; font-size: 9px; letter-spacing: 1px; }
     .row { display: flex; justify-content: space-between; gap: 6px; }
     .row span:last-child { text-align: right; white-space: nowrap; }
     .item { margin-bottom: 4px; }
@@ -527,7 +573,9 @@ export function printReceiptViaBrowser(
   </style>
 </head>
 <body>
+  <!-- 1. CUSTOMER -->
   <div class="center">
+    <div class="badge">1/3 • STRUK CUSTOMER</div>
     <div class="title">KODPEN COFFEE</div>
     <div class="sub bold">${escapeHtml(outlet?.name || 'Cabang POS')}</div>
     <div class="sub">${escapeHtml(outlet?.address || 'Jl. Kopi Nikmat Indonesia')}</div>
@@ -555,6 +603,40 @@ export function printReceiptViaBrowser(
     <div>Terima kasih atas kunjungan Anda!</div>
     <div>Semoga harimu menyenangkan</div>
   </div>
+
+  <!-- 2. BARISTA -->
+  <div class="cut-line">- - - POTONG DISINI - - -</div>
+  <div class="center">
+    <div class="badge">2/3 • BARISTA</div>
+    <div class="sub bold">${escapeHtml(outlet?.name || 'Cabang POS')}</div>
+  </div>
+  <div class="divider"></div>
+  <div class="sub">
+    <div class="row"><span>No. Struk:</span><span class="bold">${escapeHtml(tx.id)}</span></div>
+    <div class="row"><span>Waktu:</span><span>${escapeHtml(formatDateTime(tx.timestamp || ''))}</span></div>
+    ${custName ? `<div class="row"><span>Pelanggan:</span><span class="bold">${escapeHtml(custName)}</span></div>` : ''}
+    ${tblNum ? `<div class="row"><span>No. Meja:</span><span class="bold">${escapeHtml(tblNum)}</span></div>` : ''}
+  </div>
+  <div class="divider"></div>
+  <div class="sub">${itemsOrderHtml}</div>
+  <div class="divider"></div>
+
+  <!-- 3. DAPUR -->
+  <div class="cut-line">- - - POTONG DISINI - - -</div>
+  <div class="center">
+    <div class="badge">3/3 • DAPUR</div>
+    <div class="sub bold">${escapeHtml(outlet?.name || 'Cabang POS')}</div>
+  </div>
+  <div class="divider"></div>
+  <div class="sub">
+    <div class="row"><span>No. Struk:</span><span class="bold">${escapeHtml(tx.id)}</span></div>
+    <div class="row"><span>Waktu:</span><span>${escapeHtml(formatDateTime(tx.timestamp || ''))}</span></div>
+    ${custName ? `<div class="row"><span>Pelanggan:</span><span class="bold">${escapeHtml(custName)}</span></div>` : ''}
+    ${tblNum ? `<div class="row"><span>No. Meja:</span><span class="bold">${escapeHtml(tblNum)}</span></div>` : ''}
+  </div>
+  <div class="divider"></div>
+  <div class="sub">${itemsOrderHtml}</div>
+  <div class="divider"></div>
 </body>
 </html>`;
 

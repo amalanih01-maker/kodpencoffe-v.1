@@ -10,6 +10,7 @@ import {
   Transaction, 
   CartItem, 
   IngredientLog,
+  IngredientExpense,
   DraftOrder
 } from '@/lib/types';
 import { 
@@ -59,6 +60,7 @@ interface KodpenContextType {
   stocks: Record<string, Record<string, number>>;
   ingredientStocks: Record<string, Record<string, number>>;
   ingredientLogs: IngredientLog[];
+  ingredientExpenses: IngredientExpense[];
   transactions: Transaction[];
   draftOrders: DraftOrder[];
   activeDraftId: string | null;
@@ -84,11 +86,21 @@ interface KodpenContextType {
   handleDeleteIngredientDef: (id: string) => Promise<void>;
   handleAdjustProductStock: (outletId: string, productId: string, delta: number) => Promise<void>;
   handleSetProductStock: (outletId: string, productId: string, newStock: number) => Promise<void>;
-  handleAdjustIngredientStock: (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => Promise<void>;
+  handleAdjustIngredientStock: (
+    outletId: string,
+    ingredientId: string,
+    delta: number,
+    type: string,
+    note?: string,
+    purchasePrice?: number,
+    receiptImage?: string
+  ) => Promise<void>;
   handleSetIngredientStock: (outletId: string, ingredientId: string, newStock: number, note?: string) => Promise<void>;
+  handleDeleteIngredientExpense: (id: string) => Promise<void>;
   handleSaveUser: (data: any) => Promise<void>;
   handleToggleUserStatus: (u: UserType) => Promise<void>;
   handleDeleteUser: (id: string) => Promise<void>;
+  handleSaveOutlet: (data: { id?: string; code: string; name: string; address: string }) => Promise<void>;
   handleLogout: () => void;
   authLoading: boolean;
   syncFromSupabase: (showNotify?: boolean) => Promise<void>;
@@ -116,6 +128,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   const [stocks, setStocks] = useState<Record<string, Record<string, number>>>(SeedStocks);
   const [ingredientStocks, setIngredientStocks] = useState<Record<string, Record<string, number>>>(SeedIngredientStocks);
   const [ingredientLogs, setIngredientLogs] = useState<IngredientLog[]>(SeedIngredientLogs);
+  const [ingredientExpenses, setIngredientExpenses] = useState<IngredientExpense[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [draftOrders, setDraftOrders] = useState<DraftOrder[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
@@ -175,12 +188,14 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
+          if (parsed.outlets && Array.isArray(parsed.outlets) && parsed.outlets.length > 0) setOutlets(parsed.outlets);
           if (parsed.users) setUsers(parsed.users);
           if (parsed.products) setProducts(parsed.products);
           if (parsed.ingredients) setIngredients(parsed.ingredients);
           if (parsed.stocks) setStocks(parsed.stocks);
           if (parsed.ingredientStocks) setIngredientStocks(parsed.ingredientStocks);
           if (parsed.ingredientLogs) setIngredientLogs(parsed.ingredientLogs);
+          if (parsed.ingredientExpenses) setIngredientExpenses(parsed.ingredientExpenses);
           if (parsed.transactions) setTransactions(parsed.transactions);
           if (parsed.draftOrders) setDraftOrders(parsed.draftOrders);
           if (parsed.activeOutletId) setActiveOutletId(parsed.activeOutletId);
@@ -206,12 +221,14 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
   // Persist State Locally
   const saveStateLocally = (overrides?: Partial<{
+    outlets: Outlet[];
     users: UserType[];
     products: Product[];
     ingredients: Ingredient[];
     stocks: Record<string, Record<string, number>>;
     ingredientStocks: Record<string, Record<string, number>>;
     ingredientLogs: IngredientLog[];
+    ingredientExpenses: IngredientExpense[];
     transactions: Transaction[];
     draftOrders: DraftOrder[];
     activeOutletId: string;
@@ -219,12 +236,14 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     if (typeof window === 'undefined') return;
     try {
       const stateToSave = {
+        outlets: overrides?.outlets || outlets,
         users: overrides?.users || users,
         products: overrides?.products || products,
         ingredients: overrides?.ingredients || ingredients,
         stocks: overrides?.stocks || stocks,
         ingredientStocks: overrides?.ingredientStocks || ingredientStocks,
         ingredientLogs: overrides?.ingredientLogs || ingredientLogs,
+        ingredientExpenses: overrides?.ingredientExpenses || ingredientExpenses,
         transactions: overrides?.transactions || transactions,
         draftOrders: overrides?.draftOrders || draftOrders,
         activeOutletId: overrides?.activeOutletId || activeOutletId,
@@ -247,9 +266,15 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     setIsSyncing(true);
     try {
       // 1. Fetch Outlets
-      const { data: sbOutlets } = await client.from('outlets').select('*');
+      const { data: sbOutlets } = await client.from('outlets').select('*').order('id', { ascending: true });
       if (sbOutlets && sbOutlets.length > 0) {
-        setOutlets(sbOutlets);
+        const mappedOutlets: Outlet[] = sbOutlets.map((o: any) => ({
+          id: o.id,
+          code: o.code || o.id,
+          name: o.name || 'Outlet',
+          address: o.address || ''
+        }));
+        setOutlets(mappedOutlets);
       }
 
       // 2. Fetch Users
@@ -375,6 +400,33 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
             createdAt: d.created_at
           }));
           setDraftOrders(mappedDrafts);
+        }
+      } catch (e) {}
+
+      // 10. Fetch Ingredient Purchase Expenses (if table exists)
+      try {
+        const { data: sbExpenses, error: expErr } = await client
+          .from('ingredient_expenses')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (!expErr && sbExpenses) {
+          const mappedExp: IngredientExpense[] = sbExpenses.map((ex: any) => ({
+            id: ex.id,
+            outletId: ex.outlet_id || 'OUTLET_1',
+            ingredientId: ex.ingredient_id || undefined,
+            ingredientName: ex.ingredient_name || 'Bahan Baku',
+            qtyNote: ex.qty_note || '',
+            amount: Number(ex.amount) || 0,
+            receiptImage: ex.receipt_image || '',
+            createdBy: ex.created_by || 'Admin',
+            note: ex.note || '',
+            timestamp: ex.created_at || new Date().toISOString()
+          }));
+          setIngredientExpenses(prev => {
+            const cloudIds = new Set(mappedExp.map(x => x.id));
+            const unsyncedLocal = prev.filter(x => !cloudIds.has(x.id));
+            return [...mappedExp, ...unsyncedLocal];
+          });
         }
       } catch (e) {}
 
@@ -979,6 +1031,68 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast('Produk berhasil dihapus!', 'info');
   };
 
+  // Helper to record ingredient purchase expense (Dashboard Keuangan)
+  const recordIngredientExpense = async (params: {
+    outletId: string;
+    ingredientId?: string;
+    ingredientName: string;
+    qtyNote: string;
+    amount: number;
+    receiptImage?: string;
+    note?: string;
+  }): Promise<IngredientExpense[]> => {
+    const newExp: IngredientExpense = {
+      id: `EXP-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      outletId: params.outletId || 'OUTLET_1',
+      ingredientId: params.ingredientId,
+      ingredientName: params.ingredientName,
+      qtyNote: params.qtyNote,
+      amount: Number(params.amount) || 0,
+      receiptImage: params.receiptImage || '',
+      createdBy: currentUser?.name || 'Admin',
+      note: params.note || 'Pembelian Bahan Baku',
+      timestamp: new Date().toISOString()
+    };
+
+    const updatedExpenses = [newExp, ...ingredientExpenses];
+    setIngredientExpenses(updatedExpenses);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_expenses').insert({
+          id: newExp.id,
+          outlet_id: newExp.outletId,
+          ingredient_id: newExp.ingredientId || null,
+          ingredient_name: newExp.ingredientName,
+          qty_note: newExp.qtyNote,
+          amount: newExp.amount,
+          receipt_image: newExp.receiptImage || null,
+          created_by: newExp.createdBy,
+          note: newExp.note || '',
+          created_at: newExp.timestamp
+        });
+      } catch (e) {}
+    }
+
+    return updatedExpenses;
+  };
+
+  const handleDeleteIngredientExpense = async (id: string) => {
+    const updated = ingredientExpenses.filter(e => e.id !== id);
+    setIngredientExpenses(updated);
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_expenses').delete().eq('id', id);
+      } catch (e) {}
+    }
+
+    saveStateLocally({ ingredientExpenses: updated });
+    showToast('Catatan pengeluaran bahan berhasil dihapus.', 'info');
+  };
+
   // Ingredient Mutators
   const handleSaveIngredientDef = async (data: any) => {
     if (currentUser?.role !== 'SUPERADMIN') {
@@ -987,6 +1101,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
     let updatedIngredients: Ingredient[];
     let nextIStocks = ingredientStocks;
+    let nextExpenses = ingredientExpenses;
     if (data.id) {
       updatedIngredients = ingredients.map(i => i.id === data.id ? { ...i, ...data } : i);
     } else {
@@ -1001,12 +1116,33 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       updatedIngredients = [newIng, ...ingredients];
 
       const newIStocks = { ...ingredientStocks };
-      outlets.forEach(o => {
+      let totalInitQty = 0;
+      outlets.forEach((o, idx) => {
         if (!newIStocks[o.id]) newIStocks[o.id] = {};
-        newIStocks[o.id][newIng.id] = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
+        const keyByCode = `initO${o.code.replace('O-', '')}`;
+        const qty = Number(data[keyByCode] ?? data[`initO${idx + 1}`]) || 0;
+        newIStocks[o.id][newIng.id] = qty;
+        totalInitQty += qty;
       });
       nextIStocks = newIStocks;
       setIngredientStocks(newIStocks);
+
+      const purchasePrice = Number(data.purchasePrice) || 0;
+      const receiptImage = data.receiptImage || '';
+      if (purchasePrice > 0 || receiptImage) {
+        const targetOutlet =
+          data.purchaseOutletId ||
+          (activeOutletId !== 'ALL' ? activeOutletId : outlets[0]?.id || 'OUTLET_1');
+        nextExpenses = await recordIngredientExpense({
+          outletId: targetOutlet,
+          ingredientId: newIng.id,
+          ingredientName: newIng.name,
+          qtyNote: `Stok Awal Total ${totalInitQty} ${newIng.unit}`,
+          amount: purchasePrice,
+          receiptImage,
+          note: data.purchaseNote || 'Pembelian Bahan Baku Baru'
+        });
+      }
     }
     setIngredients(updatedIngredients);
 
@@ -1029,8 +1165,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
             unit: newIng.unit,
             min_stock: newIng.minStock
           });
-          for (const o of outlets) {
-            const initialQty = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
+          for (let idx = 0; idx < outlets.length; idx++) {
+            const o = outlets[idx];
+            const keyByCode = `initO${o.code.replace('O-', '')}`;
+            const initialQty = Number(data[keyByCode] ?? data[`initO${idx + 1}`]) || 0;
             await client.from('ingredient_stocks').upsert({
               outlet_id: o.id,
               ingredient_id: newIng.id,
@@ -1041,7 +1179,11 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       } catch (e) {}
     }
 
-    saveStateLocally({ ingredients: updatedIngredients, ingredientStocks: nextIStocks });
+    saveStateLocally({
+      ingredients: updatedIngredients,
+      ingredientStocks: nextIStocks,
+      ingredientExpenses: nextExpenses
+    });
     showToast(`Bahan baku "${data.name}" berhasil disimpan!`, 'success');
   };
 
@@ -1104,7 +1246,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     updated: number,
     delta: number,
     type: string,
-    note?: string
+    note?: string,
+    purchasePrice?: number,
+    receiptImage?: string
   ) => {
     const newIStocks = { ...ingredientStocks };
     if (!newIStocks[outletId]) newIStocks[outletId] = {};
@@ -1124,6 +1268,20 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     };
     const updatedLogs = [newLog, ...ingredientLogs];
     setIngredientLogs(updatedLogs);
+
+    let nextExpenses = ingredientExpenses;
+    const priceNum = Number(purchasePrice) || 0;
+    if (delta > 0 && (priceNum > 0 || receiptImage)) {
+      nextExpenses = await recordIngredientExpense({
+        outletId,
+        ingredientId,
+        ingredientName: ing?.name || 'Bahan Baku',
+        qtyNote: `+${delta} ${ing?.unit || ''}`,
+        amount: priceNum,
+        receiptImage: receiptImage || '',
+        note: note || 'Pembelian Restock Bahan Baku'
+      });
+    }
 
     const client = getSupabaseClient();
     if (client) {
@@ -1146,11 +1304,23 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       } catch (e) {}
     }
 
-    saveStateLocally({ ingredientStocks: newIStocks, ingredientLogs: updatedLogs });
+    saveStateLocally({
+      ingredientStocks: newIStocks,
+      ingredientLogs: updatedLogs,
+      ingredientExpenses: nextExpenses
+    });
     showToast(`Stok bahan "${ing?.name}" berhasil disesuaikan!`, 'success');
   };
 
-  const handleAdjustIngredientStock = async (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => {
+  const handleAdjustIngredientStock = async (
+    outletId: string,
+    ingredientId: string,
+    delta: number,
+    type: string,
+    note?: string,
+    purchasePrice?: number,
+    receiptImage?: string
+  ) => {
     if (currentUser?.role !== 'SUPERADMIN') {
       if (delta <= 0) {
         showToast('Kasir hanya diperbolehkan menambah stok, tidak dapat mengurangi stok!', 'warning');
@@ -1163,7 +1333,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
     const current = ingredientStocks[outletId]?.[ingredientId] || 0;
     const updated = Math.max(0, current + delta);
-    await persistIngredientStock(outletId, ingredientId, updated, delta, type, note);
+    await persistIngredientStock(outletId, ingredientId, updated, delta, type, note, purchasePrice, receiptImage);
   };
 
   const handleSetIngredientStock = async (outletId: string, ingredientId: string, newStock: number, note?: string) => {
@@ -1271,6 +1441,66 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast('User berhasil dihapus!', 'info');
   };
 
+  const handleSaveOutlet = async (data: { id?: string; code: string; name: string; address: string }) => {
+    const cleanName = data.name.trim();
+    const cleanAddress = data.address.trim();
+    const cleanCode = data.code.trim() || `O-${outlets.length + 1}`;
+    const isEdit = !!data.id && outlets.some(o => o.id === data.id);
+    const outletId = isEdit ? (data.id as string) : `OUTLET_${Date.now()}`;
+
+    const outletRecord: Outlet = {
+      id: outletId,
+      code: cleanCode,
+      name: cleanName,
+      address: cleanAddress
+    };
+
+    const updatedOutlets = isEdit
+      ? outlets.map(o => o.id === outletId ? outletRecord : o)
+      : [...outlets, outletRecord];
+
+    setOutlets(updatedOutlets);
+
+    let nextStocks = stocks;
+    let nextIngStocks = ingredientStocks;
+    if (!isEdit) {
+      nextStocks = { ...stocks, [outletId]: {} };
+      nextIngStocks = { ...ingredientStocks, [outletId]: {} };
+      setStocks(nextStocks);
+      setIngredientStocks(nextIngStocks);
+    }
+
+    saveStateLocally({
+      outlets: updatedOutlets,
+      stocks: nextStocks,
+      ingredientStocks: nextIngStocks
+    });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        const { error } = await client.from('outlets').upsert(
+          {
+            id: outletRecord.id,
+            code: outletRecord.code,
+            name: outletRecord.name,
+            address: outletRecord.address
+          },
+          { onConflict: 'id' }
+        );
+        if (error) {
+          showToast(`Outlet disimpan lokal, gagal sync Supabase: ${error.message}`, 'warning');
+          return;
+        }
+      } catch (e: any) {
+        showToast(`Outlet disimpan lokal, gagal sync Supabase: ${e?.message || 'Error'}`, 'warning');
+        return;
+      }
+    }
+
+    showToast(`Outlet "${cleanName}" berhasil disimpan!`, 'success');
+  };
+
   const handleLogout = () => {
     setCurrentUser(null);
     setCart([]);
@@ -1294,6 +1524,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         stocks,
         ingredientStocks,
         ingredientLogs,
+        ingredientExpenses,
         transactions,
         draftOrders,
         activeDraftId,
@@ -1321,9 +1552,11 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleSetProductStock,
         handleAdjustIngredientStock,
         handleSetIngredientStock,
+        handleDeleteIngredientExpense,
         handleSaveUser,
         handleToggleUserStatus,
         handleDeleteUser,
+        handleSaveOutlet,
         handleLogout,
         authLoading,
         syncFromSupabase,

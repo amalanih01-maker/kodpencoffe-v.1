@@ -57,6 +57,7 @@ export default function ReceiptModal() {
   );
   const customerName = activeReceiptTx.customerName || (activeReceiptTx as any).customer_name;
   const tableNumber = activeReceiptTx.tableNumber || (activeReceiptTx as any).table_number;
+  const cashierName = activeReceiptTx.cashierName || (activeReceiptTx as any).cashier_name;
 
   const refreshConnected = () => {
     setConnected(getConnectedPrinterNames());
@@ -144,113 +145,196 @@ export default function ReceiptModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in overflow-y-auto">
-      <div className="bg-[#0D0E12] rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-[#D4AF37]/30 my-auto max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-[#D4AF37]/15 no-print">
-          <div className="flex items-center gap-2 text-[#F3E5AB] font-bold text-sm">
-            <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />
-            <span>Transaksi Berhasil</span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs animate-in fade-in overflow-y-auto">
+      <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-zinc-200 my-auto max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between pb-3 border-b border-zinc-100 no-print">
+          <div className="flex items-center gap-2 text-zinc-900 font-bold text-sm">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span>Transaksi Berhasil (3 Salinan Struk)</span>
           </div>
           <button
             onClick={() => setActiveReceiptTx(null)}
-            className="p-1 rounded-lg text-zinc-400 hover:text-[#F3E5AB] hover:bg-[#D4AF37]/10 transition"
+            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Printable Receipt Paper */}
+        {/* Printable Receipt Paper — 3 Baris / Salinan: Customer, Barista, Dapur */}
         <div
           id="receipt-paper"
-          className="mt-4 p-4 bg-[#07080A] border border-dashed border-[#D4AF37]/35 rounded-xl font-mono text-xs text-zinc-100 space-y-3"
+          className="mt-4 p-4 bg-zinc-50 border border-dashed border-zinc-300 rounded-xl font-mono text-xs text-zinc-900 space-y-5"
         >
-          <div className="text-center space-y-0.5">
-            <h4 className="font-extrabold text-sm tracking-wider uppercase text-[#F3E5AB]">
-              KODPEN COFFEE
-            </h4>
-            <p className="text-[11px] text-zinc-300">{outlet?.name || 'Cabang POS'}</p>
-            <p className="text-[10px] text-zinc-500">
-              {outlet?.address || 'Jl. Kopi Nikmat Indonesia'}
-            </p>
+          {/* 1. STRUK CUSTOMER */}
+          <div className="space-y-2.5">
+            <div className="text-center space-y-0.5">
+              <span className="inline-block px-2 py-0.5 rounded bg-zinc-900 text-white text-[10px] font-bold tracking-wider">
+                1/3 • STRUK CUSTOMER
+              </span>
+              <h4 className="font-extrabold text-sm tracking-wider uppercase text-zinc-900 pt-1">
+                KODPEN COFFEE
+              </h4>
+              <p className="text-[11px] font-semibold text-zinc-700">
+                {outlet?.name || 'Cabang POS'}
+              </p>
+              <p className="text-[10px] text-zinc-500">
+                {outlet?.address || 'Jl. Kopi Nikmat Indonesia'}
+              </p>
+            </div>
+
+            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-zinc-500">No. Struk:</span>
+                <span className="font-bold text-zinc-900">{activeReceiptTx.id}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Waktu:</span>
+                <span>{formatDateTime(activeReceiptTx.timestamp || '')}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Kasir:</span>
+                <span>{cashierName}</span>
+              </div>
+              {customerName && (
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Pelanggan:</span>
+                  <span className="font-bold text-zinc-900">{customerName}</span>
+                </div>
+              )}
+              {tableNumber && (
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">No. Meja:</span>
+                  <span className="font-bold text-zinc-900">{tableNumber}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Metode:</span>
+                <span className="font-bold text-zinc-900">{activeReceiptTx.method}</span>
+              </div>
+            </div>
+
+            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1.5 text-[11px]">
+              {activeReceiptTx.items?.map((it: any, idx: number) => (
+                <div key={idx} className="space-y-0.5">
+                  <div className="flex justify-between font-bold">
+                    <span>{it.name || it.product_name}</span>
+                    <span>{formatRupiah(it.price * it.qty)}</span>
+                  </div>
+                  <div className="text-zinc-500 text-[10px]">
+                    {it.qty} x {formatRupiah(it.price)}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-zinc-500">Subtotal:</span>
+                <span>{formatRupiah(activeReceiptTx.subtotal)}</span>
+              </div>
+              <div className="flex justify-between font-bold text-xs pt-1 border-t border-zinc-300">
+                <span>TOTAL:</span>
+                <span>{formatRupiah(activeReceiptTx.total)}</span>
+              </div>
+              <div className="flex justify-between text-zinc-500 pt-0.5">
+                <span>Bayar:</span>
+                <span>{formatRupiah(activeReceiptTx.paid)}</span>
+              </div>
+              <div className="flex justify-between text-zinc-500">
+                <span>Kembalian:</span>
+                <span>{formatRupiah(activeReceiptTx.change)}</span>
+              </div>
+            </div>
+
+            <div className="border-t border-dashed border-zinc-300 pt-2 text-center text-[10px] text-zinc-500">
+              Terima kasih atas kunjungan Anda!
+            </div>
           </div>
 
-          <div className="border-t border-dashed border-[#D4AF37]/25 pt-2 space-y-1 text-[11px]">
-            <div className="flex justify-between">
-              <span className="text-zinc-400">No. Struk:</span>
-              <span className="font-bold text-[#F3E5AB]">{activeReceiptTx.id}</span>
+          {/* 2. STRUK BARISTA */}
+          <div className="border-t-2 border-dashed border-zinc-300 pt-4 space-y-2">
+            <div className="text-center">
+              <span className="inline-block px-2 py-0.5 rounded bg-zinc-200 text-zinc-900 text-[10px] font-bold tracking-wider">
+                2/3 • STRUK BARISTA
+              </span>
+              <p className="text-[11px] font-bold text-zinc-800 mt-1">
+                {outlet?.name || 'Cabang POS'}
+              </p>
             </div>
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Waktu:</span>
-              <span>{formatDateTime(activeReceiptTx.timestamp || '')}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Kasir:</span>
-              <span>{activeReceiptTx.cashierName || (activeReceiptTx as any).cashier_name}</span>
-            </div>
-            {customerName && (
+            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-0.5 text-[11px]">
               <div className="flex justify-between">
-                <span className="text-zinc-400">Pelanggan:</span>
-                <span className="font-bold text-[#F3E5AB]">{customerName}</span>
+                <span className="text-zinc-500">No. Struk:</span>
+                <span className="font-bold">{activeReceiptTx.id}</span>
               </div>
-            )}
-            {tableNumber && (
-              <div className="flex justify-between">
-                <span className="text-zinc-400">No. Meja:</span>
-                <span className="font-bold text-[#F3E5AB]">{tableNumber}</span>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Metode:</span>
-              <span className="font-bold text-[#D4AF37]">{activeReceiptTx.method}</span>
+              {customerName && (
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Pelanggan:</span>
+                  <span className="font-bold">{customerName}</span>
+                </div>
+              )}
+              {tableNumber && (
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">No. Meja:</span>
+                  <span className="font-bold">{tableNumber}</span>
+                </div>
+              )}
             </div>
-          </div>
-
-          <div className="border-t border-dashed border-[#D4AF37]/25 pt-2 space-y-1.5 text-[11px]">
-            {activeReceiptTx.items?.map((it: any, idx: number) => (
-              <div key={idx} className="space-y-0.5">
-                <div className="flex justify-between font-bold">
+            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
+              {activeReceiptTx.items?.map((it: any, idx: number) => (
+                <div key={idx} className="flex justify-between font-bold">
                   <span>{it.name || it.product_name}</span>
-                  <span>{formatRupiah(it.price * it.qty)}</span>
+                  <span>{it.qty}x</span>
                 </div>
-                <div className="text-zinc-400 text-[10px]">
-                  {it.qty} x {formatRupiah(it.price)}
-                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 3. STRUK DAPUR */}
+          <div className="border-t-2 border-dashed border-zinc-300 pt-4 space-y-2">
+            <div className="text-center">
+              <span className="inline-block px-2 py-0.5 rounded bg-zinc-200 text-zinc-900 text-[10px] font-bold tracking-wider">
+                3/3 • STRUK DAPUR
+              </span>
+              <p className="text-[11px] font-bold text-zinc-800 mt-1">
+                {outlet?.name || 'Cabang POS'}
+              </p>
+            </div>
+            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-0.5 text-[11px]">
+              <div className="flex justify-between">
+                <span className="text-zinc-500">No. Struk:</span>
+                <span className="font-bold">{activeReceiptTx.id}</span>
               </div>
-            ))}
-          </div>
-
-          <div className="border-t border-dashed border-[#D4AF37]/25 pt-2 space-y-1 text-[11px]">
-            <div className="flex justify-between">
-              <span className="text-zinc-400">Subtotal:</span>
-              <span>{formatRupiah(activeReceiptTx.subtotal)}</span>
+              {customerName && (
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Pelanggan:</span>
+                  <span className="font-bold">{customerName}</span>
+                </div>
+              )}
+              {tableNumber && (
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">No. Meja:</span>
+                  <span className="font-bold">{tableNumber}</span>
+                </div>
+              )}
             </div>
-            <div className="flex justify-between font-bold text-xs pt-1 border-t border-[#D4AF37]/20">
-              <span>TOTAL:</span>
-              <span className="text-[#D4AF37]">{formatRupiah(activeReceiptTx.total)}</span>
+            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
+              {activeReceiptTx.items?.map((it: any, idx: number) => (
+                <div key={idx} className="flex justify-between font-bold">
+                  <span>{it.name || it.product_name}</span>
+                  <span>{it.qty}x</span>
+                </div>
+              ))}
             </div>
-            <div className="flex justify-between text-zinc-400 pt-0.5">
-              <span>Bayar:</span>
-              <span>{formatRupiah(activeReceiptTx.paid)}</span>
-            </div>
-            <div className="flex justify-between text-zinc-400">
-              <span>Kembalian:</span>
-              <span>{formatRupiah(activeReceiptTx.change)}</span>
-            </div>
-          </div>
-
-          <div className="border-t border-dashed border-[#D4AF37]/25 pt-3 text-center text-[10px] text-zinc-400">
-            Terima kasih atas kunjungan Anda!<br />
-            Semoga harimu menyenangkan ☕
           </div>
         </div>
 
         {/* Pengaturan & Koneksi Printer Thermal Langsung */}
-        <div className="mt-4 p-3 rounded-xl bg-[#07080A] border border-[#D4AF37]/20 space-y-2.5 no-print">
+        <div className="mt-4 p-3 rounded-xl bg-zinc-50 border border-zinc-200 space-y-2.5 no-print">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-[#F3E5AB]">
-              Koneksi Printer Langsung (Thermal)
+            <span className="text-[11px] font-bold text-zinc-800">
+              Koneksi Printer Thermal
             </span>
-            <div className="flex items-center gap-1 bg-[#141519] p-0.5 rounded-lg border border-[#D4AF37]/20">
+            <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-zinc-200">
               {(['58mm', '80mm'] as PaperWidth[]).map(w => (
                 <button
                   key={w}
@@ -258,8 +342,8 @@ export default function ReceiptModal() {
                   onClick={() => handleWidthChange(w)}
                   className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
                     paperWidth === w
-                      ? 'bg-[#D4AF37] text-[#050505]'
-                      : 'text-zinc-400 hover:text-[#F3E5AB]'
+                      ? 'bg-zinc-900 text-white'
+                      : 'text-zinc-500 hover:text-zinc-900'
                   }`}
                 >
                   {w}
@@ -275,9 +359,9 @@ export default function ReceiptModal() {
                 type="button"
                 disabled={printingTarget !== null}
                 onClick={() => handleBluetoothPrint(false)}
-                className="flex-1 py-2 px-2.5 rounded-lg bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F3E5AB] text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                <Bluetooth className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                <Bluetooth className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
                 <span className="truncate">
                   {printingTarget === 'bluetooth'
                     ? 'Mencetak...'
@@ -291,7 +375,7 @@ export default function ReceiptModal() {
                   type="button"
                   title="Ganti Printer Bluetooth"
                   onClick={() => handleBluetoothPrint(true)}
-                  className="px-2 rounded-lg bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-zinc-400 hover:text-[#F3E5AB]"
+                  className="px-2 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-500 hover:text-zinc-900"
                 >
                   <RefreshCw className="w-3 h-3" />
                 </button>
@@ -304,9 +388,9 @@ export default function ReceiptModal() {
                 type="button"
                 disabled={printingTarget !== null}
                 onClick={() => handleUsbPrint(false)}
-                className="flex-1 py-2 px-2.5 rounded-lg bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F3E5AB] text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                <Usb className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                <Usb className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
                 <span className="truncate">
                   {printingTarget === 'usb'
                     ? 'Mencetak...'
@@ -320,22 +404,22 @@ export default function ReceiptModal() {
                   type="button"
                   title="Ganti Printer USB"
                   onClick={() => handleUsbPrint(true)}
-                  className="px-2 rounded-lg bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-zinc-400 hover:text-[#F3E5AB]"
+                  className="px-2 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-500 hover:text-zinc-900"
                 >
                   <RefreshCw className="w-3 h-3" />
                 </button>
               )}
             </div>
 
-            {/* Serial / COM Port (Windows Bluetooth SPP & USB-Serial) */}
+            {/* Serial / COM Port */}
             <div className="flex gap-1">
               <button
                 type="button"
                 disabled={printingTarget !== null}
                 onClick={() => handleSerialPrint(false)}
-                className="flex-1 py-2 px-2.5 rounded-lg bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F3E5AB] text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                <Cable className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                <Cable className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
                 <span className="truncate">
                   {printingTarget === 'serial'
                     ? 'Mencetak...'
@@ -348,7 +432,7 @@ export default function ReceiptModal() {
                 aria-label="Baud rate"
                 value={baudRate}
                 onChange={e => handleBaudChange(Number(e.target.value))}
-                className="px-1.5 rounded-lg bg-[#141519] border border-[#D4AF37]/30 text-[10px] text-zinc-300 outline-none"
+                className="px-1.5 rounded-lg bg-white border border-zinc-200 text-[10px] text-zinc-700 outline-none"
               >
                 <option value={9600}>9600</option>
                 <option value={115200}>115200</option>
@@ -359,35 +443,31 @@ export default function ReceiptModal() {
             <button
               type="button"
               onClick={handleRawBTPrint}
-              className="py-2 px-2.5 rounded-lg bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F3E5AB] text-[11px] font-semibold transition flex items-center justify-center gap-1.5"
+              className="py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5"
             >
-              <Smartphone className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+              <Smartphone className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
               <span>RawBT (Android)</span>
             </button>
           </div>
 
           {printerError && (
-            <div className="p-2 rounded-lg bg-rose-950/60 border border-rose-500/40 text-[10px] text-rose-200 flex items-start gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+            <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[10px] text-rose-700 flex items-start gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
               <span>{printerError}</span>
             </div>
           )}
-
-          <p className="text-[10px] text-zinc-500 leading-relaxed">
-            Tips: Jika printer tidak muncul di dialog browser, gunakan <strong className="text-zinc-300">Bluetooth</strong> / <strong className="text-zinc-300">Port COM</strong> (Windows Bluetooth SPP) / <strong className="text-zinc-300">RawBT</strong> (Android) lewat Chrome atau Edge.
-          </p>
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-3 no-print">
           <button
             onClick={() => setActiveReceiptTx(null)}
-            className="flex-1 py-2.5 rounded-xl bg-[#141519] hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold transition"
+            className="flex-1 py-2.5 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-700 text-xs font-semibold transition"
           >
             Tutup
           </button>
           <button
             onClick={handleBrowserPrint}
-            className="flex-1 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-bold shadow-sm transition flex items-center justify-center gap-1.5"
+            className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition flex items-center justify-center gap-1.5"
           >
             <Printer className="w-4 h-4" />
             <span>Cetak Browser / OS</span>
