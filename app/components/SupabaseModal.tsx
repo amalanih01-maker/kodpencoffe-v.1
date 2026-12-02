@@ -89,7 +89,7 @@ export default function SupabaseModal() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://xyzcompany.supabase.co"
-              className="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 transition"
+              className="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition"
               required
             />
           </div>
@@ -103,7 +103,7 @@ export default function SupabaseModal() {
               onChange={(e) => setKey(e.target.value)}
               placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
               rows={3}
-              className="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 transition resize-none"
+              className="w-full text-xs font-mono px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition resize-none"
               required
             />
           </div>
@@ -119,7 +119,7 @@ export default function SupabaseModal() {
             <button
               type="submit"
               disabled={isTesting}
-              className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2 disabled:opacity-60"
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2 disabled:opacity-60"
             >
               {isTesting ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />

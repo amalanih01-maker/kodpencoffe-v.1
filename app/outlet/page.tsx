@@ -107,7 +107,7 @@ export default function OutletPage() {
         <button
           type="button"
           onClick={handleOpenAdd}
-          className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2 shrink-0"
+          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2 shrink-0"
         >
           <Plus className="w-4 h-4" />
           <span>Tambah Outlet</span>
@@ -127,7 +127,7 @@ export default function OutletPage() {
           return (
             <div
               key={outlet.id}
-              className="bg-white rounded-2xl border border-zinc-200 hover:border-zinc-400 transition p-5 flex flex-col justify-between gap-4 shadow-xs"
+              className="bg-white rounded-2xl border border-zinc-200 hover:border-emerald-400 transition p-5 flex flex-col justify-between gap-4 shadow-xs"
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
@@ -169,7 +169,7 @@ export default function OutletPage() {
               <button
                 type="button"
                 onClick={() => handleOpenEdit(outlet)}
-                className="w-full py-2.5 px-3 rounded-xl bg-zinc-50 hover:bg-zinc-900 text-zinc-800 hover:text-white border border-zinc-200 text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                className="w-full py-2.5 px-3 rounded-xl bg-zinc-50 hover:bg-emerald-600 text-zinc-800 hover:text-white border border-zinc-200 text-xs font-semibold transition flex items-center justify-center gap-1.5"
               >
                 <Pencil className="w-3.5 h-3.5" />
                 <span>Ubah Nama & Alamat</span>
@@ -207,7 +207,7 @@ export default function OutletPage() {
                   value={formData.code}
                   onChange={e => setFormData({ ...formData, code: e.target.value })}
                   placeholder="Contoh: O-1"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
 
@@ -221,7 +221,7 @@ export default function OutletPage() {
                   value={formData.name}
                   onChange={e => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Contoh: Kodpen Coffee - Sudirman"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
 
@@ -235,7 +235,7 @@ export default function OutletPage() {
                   value={formData.address}
                   onChange={e => setFormData({ ...formData, address: e.target.value })}
                   placeholder="Contoh: Jl. Jend. Sudirman No. 10, Jakarta Pusat"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 resize-none"
                 />
               </div>
 
@@ -250,7 +250,7 @@ export default function OutletPage() {
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold shadow-xs transition flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs transition flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSaving ? 'Menyimpan...' : 'Simpan Outlet'}</span>

@@ -70,7 +70,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
       <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
         {/* Left: Brand + Active Outlet Badge + Live Clock */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-zinc-900 text-white flex items-center justify-center shadow-xs shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
             <Store className="w-5 h-5" />
           </div>
           <div>
@@ -102,7 +102,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
               href="/transaksi"
               className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
                 isOnPos
-                  ? 'bg-zinc-900 text-white shadow-xs'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-zinc-100 text-zinc-700 border border-zinc-200'
               }`}
             >
@@ -116,7 +116,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
               href="/transaksi"
               className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
                 isOnPos
-                  ? 'bg-zinc-900 text-white shadow-xs'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-white text-zinc-600 hover:bg-zinc-100 border border-zinc-200'
               }`}
             >
@@ -127,7 +127,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
               href="/kelola_shop"
               className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
                 isOnStock
-                  ? 'bg-zinc-900 text-white shadow-xs'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'bg-white text-zinc-600 hover:bg-zinc-100 border border-zinc-200'
               }`}
             >
@@ -143,7 +143,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
             <select
               value={posOutletId}
               onChange={(e) => setActiveOutletId(e.target.value)}
-              className="text-xs font-semibold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 cursor-pointer"
+              className="text-xs font-semibold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 cursor-pointer"
             >
               {outlets.map(o => (
                 <option key={o.id} value={o.id}>
@@ -162,7 +162,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
               <ClipboardList className="w-3.5 h-3.5 text-zinc-600" />
               <span>Draft Pesanan</span>
               {outletDraftCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-zinc-900 text-white text-[10px] font-bold leading-none">
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold leading-none">
                   {outletDraftCount}
                 </span>
               )}
@@ -189,7 +189,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
                 {isSuperadmin ? 'Superadmin (All Access)' : 'Kasir Outlet'}
               </p>
             </div>
-            <div className="w-8 h-8 rounded-full bg-zinc-900 text-white font-bold text-xs flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
               {currentUser?.name?.charAt(0) || 'K'}
             </div>
           </div>

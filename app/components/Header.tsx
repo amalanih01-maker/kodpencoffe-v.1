@@ -28,7 +28,7 @@ export default function Header() {
             <select
               value={activeOutletId}
               onChange={(e) => setActiveOutletId(e.target.value)}
-              className="text-xs font-bold text-zinc-900 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 transition cursor-pointer"
+              className="text-xs font-bold text-zinc-900 bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition cursor-pointer"
             >
               <option value="ALL">Semua Outlet ({outlets.length} Cabang)</option>
               {outlets.map(o => (

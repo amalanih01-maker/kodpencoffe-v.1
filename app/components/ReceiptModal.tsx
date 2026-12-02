@@ -168,7 +168,7 @@ export default function ReceiptModal() {
           {/* 1. STRUK CUSTOMER */}
           <div className="space-y-2.5">
             <div className="text-center space-y-0.5">
-              <span className="inline-block px-2 py-0.5 rounded bg-zinc-900 text-white text-[10px] font-bold tracking-wider">
+              <span className="inline-block px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold tracking-wider">
                 1/3 • STRUK CUSTOMER
               </span>
               <h4 className="font-extrabold text-sm tracking-wider uppercase text-zinc-900 pt-1">
@@ -342,7 +342,7 @@ export default function ReceiptModal() {
                   onClick={() => handleWidthChange(w)}
                   className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
                     paperWidth === w
-                      ? 'bg-zinc-900 text-white'
+                      ? 'bg-emerald-600 text-white'
                       : 'text-zinc-500 hover:text-zinc-900'
                   }`}
                 >
@@ -467,7 +467,7 @@ export default function ReceiptModal() {
           </button>
           <button
             onClick={handleBrowserPrint}
-            className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition flex items-center justify-center gap-1.5"
+            className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center justify-center gap-1.5"
           >
             <Printer className="w-4 h-4" />
             <span>Cetak Browser / OS</span>

@@ -27,7 +27,7 @@ export default function GlobalError({
 
           <button
             onClick={() => reset()}
-            className="w-full py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs flex items-center justify-center gap-2 transition"
+            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 transition"
           >
             <RefreshCw size={14} /> Muat Ulang Halaman
           </button>

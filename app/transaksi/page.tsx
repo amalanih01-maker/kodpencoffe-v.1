@@ -126,7 +126,7 @@ export default function TransaksiPage() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cari nama menu atau produk..."
-                  className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-900/15 transition"
+                  className="w-full pl-10 pr-4 py-2 text-xs rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition"
                 />
               </div>
 
@@ -145,7 +145,7 @@ export default function TransaksiPage() {
                   onClick={() => setCategoryFilter(cat)}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
                     categoryFilter === cat
-                      ? 'bg-zinc-900 text-white shadow-2xs'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
                       : 'bg-zinc-100 text-zinc-600 border border-zinc-200 hover:bg-zinc-200/70 hover:text-zinc-900'
                   }`}
                 >
@@ -172,7 +172,7 @@ export default function TransaksiPage() {
               {products.length === 0 && isSuperadmin && (
                 <Link
                   href="/kelola_barang"
-                  className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs inline-flex items-center gap-2 transition shadow-xs"
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs inline-flex items-center gap-2 transition shadow-xs"
                 >
                   <Plus className="w-4 h-4" /> Tambah Menu Baru
                 </Link>
@@ -186,7 +186,7 @@ export default function TransaksiPage() {
                   <div
                     key={prod.id}
                     onClick={() => addToCart(prod)}
-                    className="bg-white rounded-2xl border border-zinc-200 overflow-hidden hover:border-zinc-400 hover:shadow-sm transition cursor-pointer flex flex-col justify-between group"
+                    className="bg-white rounded-2xl border border-zinc-200 overflow-hidden hover:border-emerald-400 hover:shadow-sm transition cursor-pointer flex flex-col justify-between group"
                   >
                     <div className="relative h-36 bg-zinc-100 overflow-hidden">
                       <img
@@ -200,7 +200,7 @@ export default function TransaksiPage() {
                       <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-white/90 border border-zinc-200 text-zinc-800 text-[10px] font-bold">
                         {prod.category}
                       </span>
-                      <span className="absolute bottom-2.5 right-2.5 px-2.5 py-0.5 rounded-lg bg-zinc-900/85 text-white text-[10px] font-bold">
+                      <span className="absolute bottom-2.5 right-2.5 px-2.5 py-0.5 rounded-lg bg-emerald-600/90 text-white text-[10px] font-bold">
                         Stok: {currentStock}
                       </span>
                     </div>
@@ -219,7 +219,7 @@ export default function TransaksiPage() {
                             e.stopPropagation();
                             addToCart(prod);
                           }}
-                          className="w-7 h-7 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-800 group-hover:bg-zinc-900 group-hover:text-white flex items-center justify-center transition font-bold"
+                          className="w-7 h-7 rounded-lg bg-zinc-100 border border-zinc-200 text-zinc-800 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center transition font-bold"
                         >
                           <Plus className="w-4 h-4" />
                         </button>
@@ -331,7 +331,7 @@ export default function TransaksiPage() {
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Nama Pelanggan"
-                    className="w-full pl-8 pr-2.5 py-2 text-[11px] rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900/20"
+                    className="w-full pl-8 pr-2.5 py-2 text-[11px] rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600/20"
                   />
                 </div>
                 <div className="col-span-2 relative">
@@ -341,7 +341,7 @@ export default function TransaksiPage() {
                     value={tableNumber}
                     onChange={(e) => setTableNumber(e.target.value)}
                     placeholder="No. Meja"
-                    className="w-full pl-7 pr-2.5 py-2 text-[11px] rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900/20"
+                    className="w-full pl-7 pr-2.5 py-2 text-[11px] rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-emerald-600/20"
                   />
                 </div>
               </div>
@@ -383,7 +383,7 @@ export default function TransaksiPage() {
                 className={`w-full py-3 px-4 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition ${
                   cart.length === 0
                     ? 'bg-zinc-100 text-zinc-400 border border-zinc-200 cursor-not-allowed'
-                    : 'bg-zinc-900 hover:bg-zinc-800 text-white shadow-xs'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
                 }`}
               >
                 <CreditCard className="w-4 h-4" />
@@ -431,7 +431,7 @@ export default function TransaksiPage() {
                     onClick={() => setPaymentMethod(m.id as any)}
                     className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition ${
                       active
-                        ? 'border-zinc-900 bg-zinc-900 text-white font-bold shadow-xs'
+                        ? 'border-emerald-600 bg-emerald-600 text-white font-bold shadow-xs'
                         : 'border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 font-medium'
                     }`}
                   >
@@ -451,7 +451,7 @@ export default function TransaksiPage() {
                   type="number"
                   value={cashReceived || ''}
                   onChange={(e) => setCashReceived(Number(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 text-sm font-bold rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
+                  className="w-full px-3.5 py-2.5 text-sm font-bold rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
 
                 <div className="flex flex-wrap gap-1.5">
@@ -460,7 +460,7 @@ export default function TransaksiPage() {
                       key={idx}
                       type="button"
                       onClick={() => setCashReceived(amt)}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 font-semibold text-[11px] hover:bg-zinc-900 hover:text-white transition"
+                      className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 font-semibold text-[11px] hover:bg-emerald-600 hover:text-white transition"
                     >
                       {amt === cartTotal ? 'Uang Pas' : formatRupiah(amt)}
                     </button>
@@ -490,7 +490,7 @@ export default function TransaksiPage() {
                   isProcessing || (paymentMethod === 'Tunai' && cashReceived < cartTotal)
                 }
                 onClick={handleExecuteCheckout}
-                className="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50"
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50"
               >
                 <span>{isProcessing ? 'Memproses...' : 'Selesaikan Transaksi'}</span>
               </button>
@@ -567,7 +567,7 @@ export default function TransaksiPage() {
                                 handleLoadDraftOrder(draft.id);
                                 setIsDraftModalOpen(false);
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-[11px] transition"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-[11px] transition"
                             >
                               Ke Keranjang
                             </button>
@@ -670,7 +670,7 @@ export default function TransaksiPage() {
                                 setIsHistoryOpen(false);
                                 setActiveReceiptTx(tx);
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-900 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] inline-flex items-center gap-1 transition"
+                              className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-emerald-600 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] inline-flex items-center gap-1 transition"
                             >
                               <Printer className="w-3 h-3" /> Cetak
                             </button>

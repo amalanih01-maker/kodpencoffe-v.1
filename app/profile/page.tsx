@@ -20,7 +20,7 @@ export default function ProfilePage() {
     <div className="max-w-2xl mx-auto space-y-6 animate-in fade-in duration-200">
       <div className="bg-white rounded-3xl border border-zinc-200 shadow-xs p-6 sm:p-8 space-y-6">
         <div className="flex items-center gap-4 pb-6 border-b border-zinc-100">
-          <div className="w-16 h-16 rounded-3xl bg-zinc-900 text-white flex items-center justify-center font-bold text-2xl shadow-xs">
+          <div className="w-16 h-16 rounded-3xl bg-emerald-600 text-white flex items-center justify-center font-bold text-2xl shadow-xs">
             {currentUser?.name?.charAt(0) || 'K'}
           </div>
           <div>

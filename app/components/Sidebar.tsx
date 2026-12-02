@@ -69,7 +69,7 @@ export default function Sidebar() {
       {/* Mobile Header Bar */}
       <div className="lg:hidden bg-white border-b border-zinc-200 px-4 py-3 flex items-center justify-between z-40 sticky top-0">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-zinc-900 flex items-center justify-center text-white shadow-xs">
+          <div className="w-8 h-8 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-xs">
             <Coffee className="w-4 h-4" />
           </div>
           <div>
@@ -123,7 +123,7 @@ export default function Sidebar() {
         <div className="p-4 sm:p-5 flex flex-col h-full overflow-y-auto">
           {/* Brand Header */}
           <div className="flex items-center gap-3 pb-5 border-b border-zinc-100">
-            <div className="w-10 h-10 rounded-2xl bg-zinc-900 flex items-center justify-center text-white shadow-xs shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-600 flex items-center justify-center text-white shadow-xs shrink-0">
               <Coffee className="w-5 h-5" />
             </div>
             <div className="overflow-hidden">
@@ -153,7 +153,7 @@ export default function Sidebar() {
                   onClick={() => setMobileOpen(false)}
                   className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
                     active
-                      ? 'bg-zinc-900 text-white shadow-xs'
+                      ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
                   }`}
                 >
@@ -180,7 +180,7 @@ export default function Sidebar() {
                       onClick={() => setMobileOpen(false)}
                       className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
                         active
-                          ? 'bg-zinc-900 text-white shadow-xs'
+                          ? 'bg-emerald-600 text-white shadow-xs'
                           : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
                       }`}
                     >
@@ -228,7 +228,7 @@ export default function Sidebar() {
               className="flex items-center justify-between p-2 rounded-xl hover:bg-zinc-100 transition"
             >
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-zinc-900 text-white flex items-center justify-center font-bold text-xs">
+                <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs">
                   {currentUser?.name?.charAt(0) || 'K'}
                 </div>
                 <div className="text-left overflow-hidden">

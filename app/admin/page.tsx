@@ -42,7 +42,7 @@ export default function AdminPage() {
         </p>
         <Link
           href="/transaksi"
-          className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs inline-flex items-center gap-2"
+          className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs inline-flex items-center gap-2"
         >
           Ke Mode Kasir <ArrowRight className="w-4 h-4" />
         </Link>
@@ -201,7 +201,7 @@ export default function AdminPage() {
                 onClick={() => isAllOutlets && setActiveOutletId(o.id)}
                 className={`p-4 rounded-xl bg-zinc-50 border border-zinc-200 space-y-2 transition ${
                   isAllOutlets
-                    ? 'cursor-pointer hover:border-zinc-400 hover:bg-zinc-100/70'
+                    ? 'cursor-pointer hover:border-emerald-400 hover:bg-zinc-100/70'
                     : ''
                 }`}
               >
@@ -314,7 +314,7 @@ export default function AdminPage() {
                         <button
                           type="button"
                           onClick={() => setActiveReceiptTx(tx)}
-                          className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-900 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] inline-flex items-center gap-1 transition"
+                          className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-emerald-600 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] inline-flex items-center gap-1 transition"
                         >
                           <Printer className="w-3 h-3" />
                           <span>Cetak</span>
@@ -333,7 +333,7 @@ export default function AdminPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Link
           href="/keuangan"
-          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-zinc-400 shadow-xs transition flex items-center justify-between group"
+          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-emerald-400 shadow-xs transition flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-800 flex items-center justify-center">
@@ -349,7 +349,7 @@ export default function AdminPage() {
 
         <Link
           href="/kelola_barang"
-          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-zinc-400 shadow-xs transition flex items-center justify-between group"
+          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-emerald-400 shadow-xs transition flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-800 flex items-center justify-center">
@@ -365,7 +365,7 @@ export default function AdminPage() {
 
         <Link
           href="/kelola_shop"
-          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-zinc-400 shadow-xs transition flex items-center justify-between group"
+          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-emerald-400 shadow-xs transition flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-800 flex items-center justify-center">
@@ -381,7 +381,7 @@ export default function AdminPage() {
 
         <Link
           href="/outlet"
-          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-zinc-400 shadow-xs transition flex items-center justify-between group"
+          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-emerald-400 shadow-xs transition flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-800 flex items-center justify-center">
@@ -397,7 +397,7 @@ export default function AdminPage() {
 
         <Link
           href="/validasi"
-          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-zinc-400 shadow-xs transition flex items-center justify-between group"
+          className="p-4 rounded-2xl bg-white border border-zinc-200 hover:border-emerald-400 shadow-xs transition flex items-center justify-between group"
         >
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-800 flex items-center justify-center">

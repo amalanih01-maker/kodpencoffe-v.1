@@ -83,6 +83,17 @@ interface KodpenContextType {
   handleSaveProduct: (data: any) => Promise<void>;
   handleDeleteProduct: (id: string) => Promise<void>;
   handleSaveIngredientDef: (data: any) => Promise<void>;
+  handleBelanjaBahanBaku: (data: {
+    name: string;
+    category: string;
+    unit: string;
+    minStock: number;
+    outletQtyMap: Record<string, number>;
+    purchasePrice: number;
+    purchaseOutletId: string;
+    receiptImage?: string;
+    note?: string;
+  }) => Promise<void>;
   handleDeleteIngredientDef: (id: string) => Promise<void>;
   handleAdjustProductStock: (outletId: string, productId: string, delta: number) => Promise<void>;
   handleSetProductStock: (outletId: string, productId: string, newStock: number) => Promise<void>;
@@ -1187,6 +1198,142 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast(`Bahan baku "${data.name}" berhasil disimpan!`, 'success');
   };
 
+  const handleBelanjaBahanBaku = async (data: {
+    name: string;
+    category: string;
+    unit: string;
+    minStock: number;
+    outletQtyMap: Record<string, number>;
+    purchasePrice: number;
+    purchaseOutletId: string;
+    receiptImage?: string;
+    note?: string;
+  }) => {
+    const cleanName = data.name.trim();
+    if (!cleanName) {
+      showToast('Nama bahan baku wajib diisi!', 'warning');
+      return;
+    }
+
+    const isSuperadmin = currentUser?.role === 'SUPERADMIN';
+    const allowedOutletId = !isSuperadmin && currentUser?.outlet_id
+      ? currentUser.outlet_id
+      : data.purchaseOutletId || (activeOutletId !== 'ALL' ? activeOutletId : outlets[0]?.id || 'OUTLET_1');
+
+    const existing = ingredients.find(i => i.name.trim().toLowerCase() === cleanName.toLowerCase());
+    let targetIng: Ingredient;
+    let updatedIngredients = ingredients;
+    const nextIStocks = { ...ingredientStocks };
+    const newLogs: IngredientLog[] = [];
+    let totalQtyAdded = 0;
+
+    if (existing) {
+      targetIng = existing;
+    } else {
+      targetIng = {
+        id: `ING_${Date.now()}`,
+        name: cleanName,
+        category: data.category || 'Kopi',
+        unit: data.unit || 'gram',
+        min_stock: Number(data.minStock) || 0,
+        minStock: Number(data.minStock) || 0
+      };
+      updatedIngredients = [targetIng, ...ingredients];
+      setIngredients(updatedIngredients);
+    }
+
+    const nowIso = new Date().toISOString();
+    const targetOutlets = isSuperadmin ? outlets : outlets.filter(o => o.id === allowedOutletId);
+
+    for (const o of targetOutlets) {
+      const addQty = Number(data.outletQtyMap?.[o.id]) || 0;
+      if (!nextIStocks[o.id]) nextIStocks[o.id] = {};
+      const currentVal = nextIStocks[o.id][targetIng.id] || 0;
+      const nextVal = existing ? currentVal + addQty : addQty;
+      nextIStocks[o.id][targetIng.id] = nextVal;
+      totalQtyAdded += addQty;
+
+      if (addQty > 0) {
+        newLogs.push({
+          id: `MUT-${Date.now()}-${o.id}`,
+          outletId: o.id,
+          ingredientId: targetIng.id,
+          ingredientName: targetIng.name,
+          type: 'Belanja Bahan (+)',
+          delta: `+${addQty} ${targetIng.unit}`,
+          timestamp: nowIso,
+          note: data.note?.trim() || 'Belanja Bahan Baku'
+        });
+      }
+    }
+
+    if (!existing && !isSuperadmin) {
+      for (const o of outlets) {
+        if (!nextIStocks[o.id]) nextIStocks[o.id] = {};
+        if (nextIStocks[o.id][targetIng.id] === undefined) {
+          nextIStocks[o.id][targetIng.id] = 0;
+        }
+      }
+    }
+
+    setIngredientStocks(nextIStocks);
+    const updatedLogs = [...newLogs, ...ingredientLogs];
+    setIngredientLogs(updatedLogs);
+
+    const purchasePrice = Number(data.purchasePrice) || 0;
+    const nextExpenses = await recordIngredientExpense({
+      outletId: allowedOutletId,
+      ingredientId: targetIng.id,
+      ingredientName: targetIng.name,
+      qtyNote: `${totalQtyAdded} ${targetIng.unit}`,
+      amount: purchasePrice,
+      receiptImage: data.receiptImage || '',
+      note: data.note?.trim() || 'Belanja Bahan Baku'
+    });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        if (!existing) {
+          await client.from('ingredients').insert({
+            id: targetIng.id,
+            name: targetIng.name,
+            category: targetIng.category,
+            unit: targetIng.unit,
+            min_stock: targetIng.minStock
+          });
+        }
+        for (const o of outlets) {
+          await client.from('ingredient_stocks').upsert({
+            outlet_id: o.id,
+            ingredient_id: targetIng.id,
+            stock: nextIStocks[o.id]?.[targetIng.id] ?? 0
+          });
+        }
+        for (const log of newLogs) {
+          await client.from('ingredient_mutation_logs').insert({
+            id: log.id,
+            outlet_id: log.outletId,
+            ingredient_id: log.ingredientId,
+            ingredient_name: log.ingredientName,
+            type: log.type,
+            delta: log.delta,
+            note: log.note,
+            created_at: log.timestamp
+          });
+        }
+      } catch (e) {}
+    }
+
+    saveStateLocally({
+      ingredients: updatedIngredients,
+      ingredientStocks: nextIStocks,
+      ingredientLogs: updatedLogs,
+      ingredientExpenses: nextExpenses
+    });
+    showToast(`Belanja "${cleanName}" berhasil disimpan & tercatat di Keuangan!`, 'success');
+  };
+
   const handleDeleteIngredientDef = async (id: string) => {
     if (currentUser?.role !== 'SUPERADMIN') {
       showToast('Hanya Superadmin yang dapat menghapus bahan baku!', 'warning');
@@ -1547,6 +1694,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleSaveProduct,
         handleDeleteProduct,
         handleSaveIngredientDef,
+        handleBelanjaBahanBaku,
         handleDeleteIngredientDef,
         handleAdjustProductStock,
         handleSetProductStock,

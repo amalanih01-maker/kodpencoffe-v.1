@@ -18,7 +18,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="id">
-      <body className="bg-zinc-50 text-zinc-900 antialiased selection:bg-zinc-900 selection:text-white">
+      <body className="bg-zinc-50 text-zinc-900 antialiased selection:bg-emerald-600 selection:text-white">
         <KodpenProvider>
           <AuthGuard>
             {children}

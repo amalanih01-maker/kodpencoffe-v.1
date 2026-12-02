@@ -92,7 +92,7 @@ export default function RiwayatPage() {
             type="button"
             onClick={syncLocalTransactionsToSupabase}
             disabled={isSyncing}
-            className="mt-3 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+            className="mt-3 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>Sinkronkan ke Supabase</span>
@@ -117,7 +117,7 @@ export default function RiwayatPage() {
               <select
                 value={selectedOutletFilter}
                 onChange={(e) => setSelectedOutletFilter(e.target.value)}
-                className="text-xs font-semibold text-zinc-800 bg-white border border-zinc-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-zinc-900/15"
+                className="text-xs font-semibold text-zinc-800 bg-white border border-zinc-200 rounded-xl px-3 py-2 focus:ring-2 focus:ring-emerald-600/20"
               >
                 <option value="ALL">Semua Outlet</option>
                 {outlets.map(o => (
@@ -135,7 +135,7 @@ export default function RiwayatPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari ID, kasir, pelanggan, meja..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
               />
             </div>
           </div>
@@ -215,7 +215,7 @@ export default function RiwayatPage() {
                         <button
                           type="button"
                           onClick={() => setActiveReceiptTx(tx)}
-                          className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-900 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] inline-flex items-center gap-1 transition"
+                          className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-emerald-600 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] inline-flex items-center gap-1 transition"
                         >
                           <Printer className="w-3 h-3" />
                           <span>Cetak</span>

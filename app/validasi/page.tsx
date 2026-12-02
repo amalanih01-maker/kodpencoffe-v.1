@@ -96,7 +96,7 @@ export default function ValidasiPage() {
           <button
             type="button"
             onClick={handleOpenAdd}
-            className="px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2 shrink-0"
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2 shrink-0"
           >
             <UserPlus className="w-4 h-4" />
             <span>Tambah User Baru</span>
@@ -133,7 +133,7 @@ export default function ValidasiPage() {
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                           u.role === 'SUPERADMIN'
-                            ? 'bg-zinc-900 text-white'
+                            ? 'bg-emerald-600 text-white'
                             : 'bg-zinc-100 border border-zinc-200 text-zinc-700'
                         }`}
                       >
@@ -224,7 +224,7 @@ export default function ValidasiPage() {
                     setEditUserData({ ...editUserData, name: e.target.value })
                   }
                   placeholder="Contoh: Siti Rahmawati"
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                   required
                 />
               </div>
@@ -241,7 +241,7 @@ export default function ValidasiPage() {
                       setEditUserData({ ...editUserData, username: e.target.value })
                     }
                     placeholder="kasir1"
-                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 font-mono"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 font-mono"
                     required
                   />
                 </div>
@@ -256,7 +256,7 @@ export default function ValidasiPage() {
                       setEditUserData({ ...editUserData, password: e.target.value })
                     }
                     placeholder={editUserData.id ? '(Kosong jika tidak ubah)' : 'admin123'}
-                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15 font-mono"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 font-mono"
                   />
                 </div>
               </div>
@@ -308,7 +308,7 @@ export default function ValidasiPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2"
                 >
                   <Check className="w-4 h-4" /> Simpan User
                 </button>

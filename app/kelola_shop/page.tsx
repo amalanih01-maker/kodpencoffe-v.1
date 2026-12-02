@@ -9,7 +9,7 @@ import {
   Check,
   Search,
   Pencil,
-  Upload,
+  ShoppingBag,
   Image as ImageIcon,
 } from 'lucide-react';
 import { useKodpen, formatDateTime, formatRupiah } from '@/lib/KodpenContext';
@@ -38,6 +38,7 @@ export default function KelolaShopPage() {
     handleAdjustIngredientStock,
     handleSetIngredientStock,
     handleSaveIngredientDef,
+    handleBelanjaBahanBaku,
     handleDeleteIngredientDef,
     showToast,
   } = useKodpen();
@@ -45,6 +46,7 @@ export default function KelolaShopPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  // Modal Tambah Stok (+) / Koreksi (tanpa harga & upload foto sesuai Gambar 1)
   const [ingStockModal, setIngStockModal] = useState<{
     mode: 'restock' | 'edit';
     outletId: string;
@@ -54,23 +56,44 @@ export default function KelolaShopPage() {
     unit: string;
     currentStock: number;
     amount: number;
-    purchasePrice: number;
-    receiptImage: string;
     note: string;
   } | null>(null);
 
+  // Modal Tambah / Edit Master Bahan Baku (Superadmin)
   const [isModalIngOpen, setIsModalIngOpen] = useState(false);
   const [newIngData, setNewIngData] = useState<any>({
     name: '',
     category: 'Kopi',
     unit: 'gram',
     minStock: 500,
-    purchasePrice: 0,
-    purchaseOutletId: 'OUTLET_1',
-    receiptImage: '',
     initO1: 5000,
     initO2: 3000,
     initO3: 3000,
+  });
+
+  // Modal Belanja Bahan Baku (Gambar 2 -> Form Gambar 3 + Keterangan, untuk Kasir & Superadmin)
+  const [isBelanjaOpen, setIsBelanjaOpen] = useState(false);
+  const [isSubmittingBelanja, setIsSubmittingBelanja] = useState(false);
+  const [belanjaData, setBelanjaData] = useState<{
+    name: string;
+    category: string;
+    unit: string;
+    minStock: number;
+    outletQtyMap: Record<string, number>;
+    purchasePrice: number;
+    purchaseOutletId: string;
+    receiptImage: string;
+    note: string;
+  }>({
+    name: '',
+    category: 'Kopi',
+    unit: 'gram',
+    minStock: 500,
+    outletQtyMap: {},
+    purchasePrice: 0,
+    purchaseOutletId: 'OUTLET_1',
+    receiptImage: '',
+    note: '',
   });
 
   const isSuperadmin = currentUser?.role === 'SUPERADMIN';
@@ -108,23 +131,15 @@ export default function KelolaShopPage() {
   });
 
   const handleOpenAddIng = () => {
-    const defaultOutlet =
-      activeOutletId !== 'ALL'
-        ? activeOutletId
-        : outlets[0]?.id || 'OUTLET_1';
-    const baseData: any = {
+    setNewIngData({
       name: '',
       category: 'Kopi',
       unit: 'gram',
       minStock: 500,
-      purchasePrice: 0,
-      purchaseOutletId: defaultOutlet,
-      receiptImage: '',
       initO1: 5000,
       initO2: 3000,
       initO3: 3000,
-    };
-    setNewIngData(baseData);
+    });
     setIsModalIngOpen(true);
   };
 
@@ -139,27 +154,78 @@ export default function KelolaShopPage() {
     setIsModalIngOpen(true);
   };
 
-  const handleUploadNewReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleOpenBelanja = () => {
+    const defaultOutlet = isSuperadmin
+      ? activeOutletId !== 'ALL'
+        ? activeOutletId
+        : outlets[0]?.id || 'OUTLET_1'
+      : kasirOutletId;
+
+    const initialMap: Record<string, number> = {};
+    displayedOutlets.forEach(o => {
+      initialMap[o.id] = o.id === defaultOutlet ? 1000 : 0;
+    });
+
+    setBelanjaData({
+      name: '',
+      category: 'Kopi',
+      unit: 'gram',
+      minStock: 500,
+      outletQtyMap: initialMap,
+      purchasePrice: 0,
+      purchaseOutletId: defaultOutlet,
+      receiptImage: '',
+      note: '',
+    });
+    setIsBelanjaOpen(true);
+  };
+
+  const handleBelanjaNameChange = (val: string) => {
+    const matched = ingredients.find(
+      i => i.name.trim().toLowerCase() === val.trim().toLowerCase()
+    );
+    if (matched) {
+      setBelanjaData(prev => ({
+        ...prev,
+        name: val,
+        category: matched.category || prev.category,
+        unit: matched.unit || prev.unit,
+        minStock: matched.min_stock ?? matched.minStock ?? prev.minStock,
+      }));
+    } else {
+      setBelanjaData(prev => ({ ...prev, name: val }));
+    }
+  };
+
+  const handleUploadBelanjaReceipt = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const compressed = await compressImageFile(file);
-      setNewIngData((prev: any) => ({ ...prev, receiptImage: compressed }));
+      setBelanjaData(prev => ({ ...prev, receiptImage: compressed }));
     } catch (err: any) {
       showToast(err?.message || 'Gagal memuat foto struk!', 'error');
     }
   };
 
-  const handleUploadRestockReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleSubmitBelanja = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!belanjaData.name.trim()) {
+      showToast('Nama bahan baku wajib diisi!', 'warning');
+      return;
+    }
+    if (Number(belanjaData.purchasePrice) <= 0) {
+      showToast('Harga pembelian wajib diisi lebih dari 0!', 'warning');
+      return;
+    }
+    setIsSubmittingBelanja(true);
     try {
-      const compressed = await compressImageFile(file);
-      setIngStockModal(prev =>
-        prev ? { ...prev, receiptImage: compressed } : null
-      );
-    } catch (err: any) {
-      showToast(err?.message || 'Gagal memuat foto struk!', 'error');
+      await handleBelanjaBahanBaku(belanjaData);
+      setIsBelanjaOpen(false);
+    } finally {
+      setIsSubmittingBelanja(false);
     }
   };
 
@@ -188,9 +254,7 @@ export default function KelolaShopPage() {
         ingStockModal.ingredientId,
         addAmount,
         'Restock Masuk (+)',
-        ingStockModal.note || 'Restock Bahan Baku',
-        ingStockModal.purchasePrice,
-        ingStockModal.receiptImage
+        ingStockModal.note || 'Restock Bahan Baku'
       );
     } else if (isSuperadmin) {
       await handleSetIngredientStock(
@@ -205,7 +269,7 @@ export default function KelolaShopPage() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* MAIN RAW MATERIALS CARD (CLEAN MINIMALIS) */}
+      {/* MAIN RAW MATERIALS CARD (CLEAN MINIMALIS + HIJAU CLEAN) */}
       <div className="bg-white rounded-2xl border border-zinc-200 shadow-xs overflow-hidden">
         {/* Card Header */}
         <div className="p-4 sm:p-5 border-b border-zinc-100 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
@@ -214,7 +278,7 @@ export default function KelolaShopPage() {
               <h3 className="font-bold text-zinc-900 text-base">
                 Manajemen Stok Bahan Baku (Raw Materials)
               </h3>
-              <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-[10px] font-bold uppercase tracking-wider">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold uppercase tracking-wider">
                 {isSuperadmin
                   ? 'SUPERADMIN'
                   : `KASIR • ${kasirOutlet?.name || 'OUTLET'} (TAMBAH STOK)`}
@@ -222,8 +286,8 @@ export default function KelolaShopPage() {
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
               {isSuperadmin
-                ? 'Kelola stok bahan baku, harga pembelian & struk pengeluaran per outlet'
-                : `Tambahkan stok bahan baku masuk (+) untuk ${kasirOutlet?.name || 'outlet Anda'}. Pengurangan stok dilakukan otomatis saat penjualan.`}
+                ? 'Kelola stok Espresso Beans, SKM, Creamer, Susu UHT, dan belanja bahan baku per outlet'
+                : `Tambahkan stok atau catat belanja bahan baku untuk ${kasirOutlet?.name || 'outlet Anda'}. Pengurangan stok dilakukan otomatis saat penjualan.`}
             </p>
           </div>
 
@@ -231,7 +295,7 @@ export default function KelolaShopPage() {
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="text-xs font-medium text-zinc-800 bg-white border border-zinc-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 cursor-pointer"
+              className="text-xs font-medium text-zinc-800 bg-white border border-zinc-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 cursor-pointer"
             >
               <option value="Semua">Semua Kategori Bahan</option>
               {allCategories.map(cat => (
@@ -241,22 +305,31 @@ export default function KelolaShopPage() {
               ))}
             </select>
 
-            <div className="relative flex-1 sm:w-52">
+            <div className="relative flex-1 sm:w-48">
               <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari bahan baku..."
-                className="w-full pl-10 pr-3.5 py-2 text-xs rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:bg-white transition"
+                className="w-full pl-10 pr-3.5 py-2 text-xs rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:bg-white transition"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={handleOpenBelanja}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5 shrink-0"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>Belanja Bahan Baku</span>
+            </button>
 
             {isSuperadmin && (
               <button
                 type="button"
                 onClick={handleOpenAddIng}
-                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5 shrink-0"
+                className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-semibold transition flex items-center gap-1.5 shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Tambah Bahan Baru</span>
@@ -268,7 +341,7 @@ export default function KelolaShopPage() {
         {/* Table / Empty State */}
         {filteredIngredients.length === 0 ? (
           <div className="p-16 text-center flex flex-col items-center justify-center">
-            <div className="w-14 h-14 rounded-2xl bg-zinc-100 border border-zinc-200 text-zinc-500 flex items-center justify-center mb-4">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mb-4">
               <FlaskConical className="w-7 h-7" />
             </div>
             <h4 className="font-bold text-zinc-900 text-base mb-1">
@@ -278,16 +351,16 @@ export default function KelolaShopPage() {
             </h4>
             <p className="text-xs text-zinc-500 max-w-sm mb-5">
               {ingredients.length === 0
-                ? 'Daftar bahan baku masih kosong. Superadmin dapat menambahkan master bahan baku.'
+                ? 'Daftar bahan baku masih kosong. Klik tombol di bawah untuk mencatat belanja bahan baku.'
                 : 'Tidak ada bahan baku yang cocok dengan kategori atau pencarian Anda.'}
             </p>
-            {ingredients.length === 0 && isSuperadmin && (
+            {ingredients.length === 0 && (
               <button
                 type="button"
-                onClick={handleOpenAddIng}
-                className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2"
+                onClick={handleOpenBelanja}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2"
               >
-                <Plus className="w-4 h-4" /> Tambah Bahan Baku Sekarang
+                <ShoppingBag className="w-4 h-4" /> Belanja Bahan Baku Sekarang
               </button>
             )}
           </div>
@@ -381,14 +454,12 @@ export default function KelolaShopPage() {
                                           ing.unit === 'pcs'
                                             ? 10
                                             : 1000,
-                                        purchasePrice: 0,
-                                        receiptImage: '',
                                         note: isSuperadmin
                                           ? 'Restock Bahan Baku Masuk'
                                           : `Restock Kasir (${currentUser?.name})`,
                                       })
                                     }
-                                    className="w-5 h-5 rounded-full bg-zinc-900 hover:bg-zinc-700 text-white flex items-center justify-center transition"
+                                    className="w-5 h-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center transition"
                                   >
                                     <Plus className="w-3 h-3" />
                                   </button>
@@ -407,8 +478,6 @@ export default function KelolaShopPage() {
                                         unit: ing.unit,
                                         currentStock: val,
                                         amount: val,
-                                        purchasePrice: 0,
-                                        receiptImage: '',
                                         note: 'Koreksi Stok Opname',
                                       })
                                     }
@@ -444,7 +513,7 @@ export default function KelolaShopPage() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditIng(ing)}
-                                className="px-3 py-1.5 rounded-xl bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 font-semibold text-[11px] transition"
+                                className="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-200 text-zinc-700 hover:text-emerald-700 font-semibold text-[11px] transition"
                               >
                                 Edit Info
                               </button>
@@ -476,7 +545,7 @@ export default function KelolaShopPage() {
             Riwayat Mutasi Stok Bahan Baku
           </h4>
           <p className="text-xs text-zinc-500">
-            Log otomatis pengurangan dari penjualan POS dan penambahan restock
+            Log otomatis pengurangan dari penjualan POS dan penambahan restock / belanja bahan
           </p>
         </div>
         {filteredLogs.length === 0 ? (
@@ -531,15 +600,15 @@ export default function KelolaShopPage() {
         )}
       </div>
 
-      {/* MODAL RESTOCK (+) / KOREKSI (PENCIL - SUPERADMIN ONLY) */}
+      {/* MODAL RESTOCK (+) / KOREKSI (GAMBAR 1: TANPA HARGA & UPLOAD FOTO) */}
       {ingStockModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-zinc-200 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-zinc-200">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
               <div>
                 <h3 className="font-bold text-zinc-900 text-base">
                   {ingStockModal.mode === 'restock'
-                    ? 'Tambah / Beli Stok Bahan (+)'
+                    ? 'Tambah Stok Bahan (+)'
                     : 'Koreksi Stok Bahan'}
                 </h3>
                 <p className="text-[11px] text-zinc-500">
@@ -580,95 +649,30 @@ export default function KelolaShopPage() {
                       amount: Number(e.target.value) || 0,
                     })
                   }
-                  className="w-full text-sm font-bold px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
+                  className="w-full text-sm font-bold px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                   required
                 />
               </div>
 
               {ingStockModal.mode === 'restock' && (
-                <>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(ingStockModal.unit === 'kaleng' ||
-                    ingStockModal.unit === 'pcs'
-                      ? [5, 10, 24, 50]
-                      : [500, 1000, 2500, 5000]
-                    ).map(q => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() =>
-                          setIngStockModal({ ...ingStockModal, amount: q })
-                        }
-                        className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-900 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] transition"
-                      >
-                        +{formatNumberID(q)}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                      Harga Pembelian / Total Biaya (Rp):
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={ingStockModal.purchasePrice || ''}
-                      onChange={(e) =>
-                        setIngStockModal({
-                          ...ingStockModal,
-                          purchasePrice: Number(e.target.value) || 0,
-                        })
+                <div className="flex flex-wrap gap-1.5">
+                  {(ingStockModal.unit === 'kaleng' ||
+                  ingStockModal.unit === 'pcs'
+                    ? [5, 10, 24, 50]
+                    : [500, 1000, 2500, 5000]
+                  ).map(q => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() =>
+                        setIngStockModal({ ...ingStockModal, amount: q })
                       }
-                      placeholder="Contoh: 150000"
-                      className="w-full text-xs font-bold px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
-                    />
-                    {ingStockModal.purchasePrice > 0 && (
-                      <p className="text-[10px] text-emerald-700 mt-1 font-medium">
-                        Otomatis tercatat sebagai pengeluaran{' '}
-                        {formatRupiah(ingStockModal.purchasePrice)} di Dashboard Keuangan.
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                      Foto Struk Pembelian (Opsional):
-                    </label>
-                    <label className="flex items-center justify-center gap-2 w-full px-3.5 py-2.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-zinc-600 text-xs font-medium cursor-pointer transition">
-                      <Upload className="w-4 h-4" />
-                      <span>
-                        {ingStockModal.receiptImage
-                          ? 'Ganti Foto Struk Pembelian'
-                          : 'Upload Foto Struk Pembelian'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleUploadRestockReceipt}
-                        className="hidden"
-                      />
-                    </label>
-                    {ingStockModal.receiptImage && (
-                      <div className="mt-2 relative inline-block">
-                        <img
-                          src={ingStockModal.receiptImage}
-                          alt="Preview Struk"
-                          className="h-24 rounded-xl border border-zinc-200 object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setIngStockModal({ ...ingStockModal, receiptImage: '' })
-                          }
-                          className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-zinc-900 text-white flex items-center justify-center shadow"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </>
+                      className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-emerald-600 text-zinc-700 hover:text-white border border-zinc-200 font-semibold text-[11px] transition"
+                    >
+                      +{formatNumberID(q)}
+                    </button>
+                  ))}
+                </div>
               )}
 
               <div>
@@ -682,7 +686,7 @@ export default function KelolaShopPage() {
                     setIngStockModal({ ...ingStockModal, note: e.target.value })
                   }
                   placeholder="Contoh: Kiriman Supplier"
-                  className="w-full text-xs px-3.5 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-900"
+                  className="w-full text-xs px-3.5 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
 
@@ -696,7 +700,7 @@ export default function KelolaShopPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5"
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" /> Simpan Stok
                 </button>
@@ -706,7 +710,275 @@ export default function KelolaShopPage() {
         </div>
       )}
 
-      {/* MODAL TAMBAH / EDIT INFO BAHAN BAKU (SUPERADMIN ONLY) */}
+      {/* MODAL BELANJA BAHAN BAKU (GAMBAR 2 -> FORM GAMBAR 3 + KETERANGAN) */}
+      {isBelanjaOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-zinc-200 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+              <div>
+                <h3 className="font-bold text-zinc-900 text-base">
+                  Belanja Bahan Baku
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Otomatis menambah stok dan mencatat pengeluaran di Dashboard Keuangan
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBelanjaOpen(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitBelanja} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                  Nama Bahan Baku:
+                </label>
+                <input
+                  type="text"
+                  list="kodpen-ingredients-list"
+                  value={belanjaData.name}
+                  onChange={(e) => handleBelanjaNameChange(e.target.value)}
+                  placeholder="Contoh: Espresso Beans (House Blend)"
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  required
+                />
+                <datalist id="kodpen-ingredients-list">
+                  {ingredients.map(i => (
+                    <option key={i.id} value={i.name} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                    Kategori:
+                  </label>
+                  <select
+                    value={belanjaData.category}
+                    onChange={(e) =>
+                      setBelanjaData({ ...belanjaData, category: e.target.value })
+                    }
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900"
+                  >
+                    <option value="Kopi">Kopi</option>
+                    <option value="Susu & Dairy">Susu & Dairy</option>
+                    <option value="Pemanis & Sirup">Pemanis & Sirup</option>
+                    <option value="Bubuk & Perasa">Bubuk & Perasa</option>
+                    <option value="Kemasan">Kemasan</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                    Satuan Unit:
+                  </label>
+                  <select
+                    value={belanjaData.unit}
+                    onChange={(e) =>
+                      setBelanjaData({ ...belanjaData, unit: e.target.value })
+                    }
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900"
+                  >
+                    <option value="gram">gram</option>
+                    <option value="ml">ml</option>
+                    <option value="kaleng">kaleng</option>
+                    <option value="pcs">pcs</option>
+                    <option value="kg">kg</option>
+                    <option value="liter">liter</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                  Batas Minimum Peringatan Stok (Min. Alert):
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={belanjaData.minStock}
+                  onChange={(e) =>
+                    setBelanjaData({
+                      ...belanjaData,
+                      minStock: Number(e.target.value) || 0,
+                    })
+                  }
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-zinc-100 space-y-2">
+                <p className="text-[11px] font-semibold text-zinc-700">
+                  Jumlah / Stok Masuk Per Outlet ({belanjaData.unit}):
+                </p>
+                <div
+                  className={`grid gap-2.5 ${
+                    displayedOutlets.length >= 3
+                      ? 'grid-cols-3'
+                      : displayedOutlets.length === 2
+                      ? 'grid-cols-2'
+                      : 'grid-cols-1'
+                  }`}
+                >
+                  {displayedOutlets.map(o => (
+                    <div key={o.id}>
+                      <label className="block text-[10px] font-semibold text-zinc-500 mb-1 truncate">
+                        {o.name}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={belanjaData.outletQtyMap[o.id] ?? 0}
+                        onChange={(e) =>
+                          setBelanjaData({
+                            ...belanjaData,
+                            outletQtyMap: {
+                              ...belanjaData.outletQtyMap,
+                              [o.id]: Number(e.target.value) || 0,
+                            },
+                          })
+                        }
+                        className="w-full text-xs px-2.5 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-900 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-zinc-100 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                      Harga Pembelian (Rp):
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={belanjaData.purchasePrice || ''}
+                      onChange={(e) =>
+                        setBelanjaData({
+                          ...belanjaData,
+                          purchasePrice: Number(e.target.value) || 0,
+                        })
+                      }
+                      placeholder="Contoh: 250000"
+                      className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                      Catat Pengeluaran di Outlet:
+                    </label>
+                    <select
+                      value={belanjaData.purchaseOutletId}
+                      disabled={!isSuperadmin}
+                      onChange={(e) =>
+                        setBelanjaData({
+                          ...belanjaData,
+                          purchaseOutletId: e.target.value,
+                        })
+                      }
+                      className="w-full text-xs px-3 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 disabled:bg-zinc-50 disabled:text-zinc-600"
+                    >
+                      {outlets.map(o => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {Number(belanjaData.purchasePrice) > 0 && (
+                  <p className="text-[11px] text-emerald-700 font-medium">
+                    Otomatis masuk ke pengeluaran Dashboard Keuangan sebesar{' '}
+                    {formatRupiah(Number(belanjaData.purchasePrice))}.
+                  </p>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                    Foto Struk Pembelian:
+                  </label>
+                  <label className="flex items-center justify-center gap-2 w-full px-3.5 py-2.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 hover:bg-emerald-50/60 hover:border-emerald-300 text-zinc-600 text-xs font-medium cursor-pointer transition">
+                    <ImageIcon className="w-4 h-4 text-emerald-600" />
+                    <span>
+                      {belanjaData.receiptImage
+                        ? 'Ganti Foto Struk Pembelian'
+                        : 'Pilih / Foto Struk Pembelian'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadBelanjaReceipt}
+                      className="hidden"
+                    />
+                  </label>
+                  {belanjaData.receiptImage && (
+                    <div className="mt-2 relative inline-block">
+                      <img
+                        src={belanjaData.receiptImage}
+                        alt="Foto Struk Pembelian"
+                        className="h-24 rounded-xl border border-zinc-200 object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBelanjaData({ ...belanjaData, receiptImage: '' })
+                        }
+                        className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                    Keterangan:
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={belanjaData.note}
+                    onChange={(e) =>
+                      setBelanjaData({ ...belanjaData, note: e.target.value })
+                    }
+                    placeholder="Contoh: Beli di Toko Kopi Jaya / Supplier A"
+                    className="w-full text-xs px-3.5 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 resize-none"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 flex items-center justify-end gap-3 border-t border-zinc-100">
+                <button
+                  type="button"
+                  onClick={() => setIsBelanjaOpen(false)}
+                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-700 text-xs font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingBelanja}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2 disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isSubmittingBelanja ? 'Menyimpan...' : 'Simpan Belanja'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL TAMBAH / EDIT INFO MASTER BAHAN BAKU (SUPERADMIN ONLY) */}
       {isSuperadmin && isModalIngOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-zinc-200 max-h-[90vh] overflow-y-auto">
@@ -734,7 +1006,7 @@ export default function KelolaShopPage() {
                     setNewIngData({ ...newIngData, name: e.target.value })
                   }
                   placeholder="Contoh: Espresso Beans (House Blend)"
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                   required
                 />
               </div>
@@ -798,128 +1070,35 @@ export default function KelolaShopPage() {
               </div>
 
               {!newIngData.id && (
-                <>
-                  <div className="pt-2 border-t border-zinc-100 space-y-2">
-                    <p className="text-[11px] font-semibold text-zinc-700">
-                      Stok Awal Per Outlet ({newIngData.unit}):
-                    </p>
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {outlets.slice(0, 3).map((o, idx) => {
-                        const field = `initO${idx + 1}`;
-                        return (
-                          <div key={o.id}>
-                            <label className="block text-[10px] font-semibold text-zinc-500 mb-1 truncate">
-                              {o.name}
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              value={newIngData[field] ?? 0}
-                              onChange={(e) =>
-                                setNewIngData({
-                                  ...newIngData,
-                                  [field]: Number(e.target.value) || 0,
-                                })
-                              }
-                              className="w-full text-xs px-2.5 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-900 font-bold"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Input Harga & Foto Struk Pembelian */}
-                  <div className="pt-3 border-t border-zinc-100 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                          Harga Pembelian (Rp):
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          value={newIngData.purchasePrice || ''}
-                          onChange={(e) =>
-                            setNewIngData({
-                              ...newIngData,
-                              purchasePrice: Number(e.target.value) || 0,
-                            })
-                          }
-                          placeholder="Contoh: 250000"
-                          className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 font-bold focus:outline-none focus:ring-2 focus:ring-zinc-900/15"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                          Catat Pengeluaran di Outlet:
-                        </label>
-                        <select
-                          value={newIngData.purchaseOutletId}
-                          onChange={(e) =>
-                            setNewIngData({
-                              ...newIngData,
-                              purchaseOutletId: e.target.value,
-                            })
-                          }
-                          className="w-full text-xs px-3 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900"
-                        >
-                          {outlets.map(o => (
-                            <option key={o.id} value={o.id}>
-                              {o.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {Number(newIngData.purchasePrice) > 0 && (
-                      <p className="text-[11px] text-emerald-700 font-medium">
-                        Otomatis masuk ke pengeluaran Dashboard Keuangan sebesar{' '}
-                        {formatRupiah(Number(newIngData.purchasePrice))}.
-                      </p>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                        Foto Struk Pembelian:
-                      </label>
-                      <label className="flex items-center justify-center gap-2 w-full px-3.5 py-2.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 hover:bg-zinc-100 text-zinc-600 text-xs font-medium cursor-pointer transition">
-                        <ImageIcon className="w-4 h-4" />
-                        <span>
-                          {newIngData.receiptImage
-                            ? 'Ganti Foto Struk Pembelian'
-                            : 'Pilih / Foto Struk Pembelian'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleUploadNewReceipt}
-                          className="hidden"
-                        />
-                      </label>
-                      {newIngData.receiptImage && (
-                        <div className="mt-2 relative inline-block">
-                          <img
-                            src={newIngData.receiptImage}
-                            alt="Foto Struk Pembelian"
-                            className="h-24 rounded-xl border border-zinc-200 object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setNewIngData({ ...newIngData, receiptImage: '' })
+                <div className="pt-2 border-t border-zinc-100 space-y-2">
+                  <p className="text-[11px] font-semibold text-zinc-700">
+                    Stok Awal Per Outlet ({newIngData.unit}):
+                  </p>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {outlets.slice(0, 3).map((o, idx) => {
+                      const field = `initO${idx + 1}`;
+                      return (
+                        <div key={o.id}>
+                          <label className="block text-[10px] font-semibold text-zinc-500 mb-1 truncate">
+                            {o.name}
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={newIngData[field] ?? 0}
+                            onChange={(e) =>
+                              setNewIngData({
+                                ...newIngData,
+                                [field]: Number(e.target.value) || 0,
+                              })
                             }
-                            className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-zinc-900 text-white flex items-center justify-center shadow"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
+                            className="w-full text-xs px-2.5 py-2 rounded-xl bg-white border border-zinc-200 text-zinc-900 font-bold"
+                          />
                         </div>
-                      )}
-                    </div>
+                      );
+                    })}
                   </div>
-                </>
+                </div>
               )}
 
               <div className="pt-3 flex items-center justify-end gap-3 border-t border-zinc-100">
@@ -932,7 +1111,7 @@ export default function KelolaShopPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-xs flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2"
                 >
                   <Check className="w-4 h-4" /> Simpan Bahan
                 </button>

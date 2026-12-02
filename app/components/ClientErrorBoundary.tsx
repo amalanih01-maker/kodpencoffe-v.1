@@ -39,7 +39,7 @@ export default class ClientErrorBoundary extends Component<Props, State> {
           </p>
           <button
             onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Coba Lagi
