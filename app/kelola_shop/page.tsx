@@ -28,6 +28,10 @@ export default function KelolaShopPage() {
     ingredientCategories,
     handleAddIngredientCategory,
     handleDeleteIngredientCategory,
+    ingredientUnits,
+    handleAddIngredientUnit,
+    handleEditIngredientUnit,
+    handleDeleteIngredientUnit,
     outlets,
     currentUser,
     activeOutletId,
@@ -43,6 +47,10 @@ export default function KelolaShopPage() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [isUnitModalOpen, setIsUnitModalOpen] = useState(false);
+  const [newUnitName, setNewUnitName] = useState('');
+  const [editingUnit, setEditingUnit] = useState<string | null>(null);
+  const [editingUnitValue, setEditingUnitValue] = useState('');
 
   // Modal Tambah Stok (+) / Koreksi (tanpa harga & upload foto sesuai Gambar 1)
   const [ingStockModal, setIngStockModal] = useState<{
@@ -116,6 +124,13 @@ export default function KelolaShopPage() {
     new Set([
       ...ingredientCategories,
       ...ingredients.map(i => i.category).filter(Boolean),
+    ])
+  );
+
+  const allUnits = Array.from(
+    new Set([
+      ...ingredientUnits,
+      ...ingredients.map(i => i.unit).filter(Boolean),
     ])
   );
 
@@ -310,6 +325,15 @@ export default function KelolaShopPage() {
             >
               <Tags className="w-3.5 h-3.5 text-emerald-600" />
               <span>Tambah Kategori</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsUnitModalOpen(true)}
+              className="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-200 text-zinc-700 hover:text-emerald-700 text-xs font-semibold transition flex items-center gap-1.5 shrink-0"
+            >
+              <Pencil className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Satuan Unit</span>
             </button>
 
             <div className="relative flex-1 sm:w-48">
@@ -780,9 +804,18 @@ export default function KelolaShopPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                    Satuan Unit:
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-zinc-800">
+                      Satuan Unit:
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsUnitModalOpen(true)}
+                      className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                    >
+                      Kelola Unit
+                    </button>
+                  </div>
                   <select
                     value={belanjaData.unit}
                     onChange={(e) =>
@@ -790,12 +823,11 @@ export default function KelolaShopPage() {
                     }
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900"
                   >
-                    <option value="gram">gram</option>
-                    <option value="ml">ml</option>
-                    <option value="kaleng">kaleng</option>
-                    <option value="pcs">pcs</option>
-                    <option value="kg">kg</option>
-                    <option value="liter">liter</option>
+                    {allUnits.map(u => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1038,9 +1070,18 @@ export default function KelolaShopPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                    Satuan Unit:
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-zinc-800">
+                      Satuan Unit:
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsUnitModalOpen(true)}
+                      className="text-[11px] font-semibold text-emerald-700 hover:underline"
+                    >
+                      Kelola Unit
+                    </button>
+                  </div>
                   <select
                     value={newIngData.unit}
                     onChange={(e) =>
@@ -1048,12 +1089,11 @@ export default function KelolaShopPage() {
                     }
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900"
                   >
-                    <option value="gram">gram</option>
-                    <option value="ml">ml</option>
-                    <option value="kaleng">kaleng</option>
-                    <option value="pcs">pcs</option>
-                    <option value="kg">kg</option>
-                    <option value="liter">liter</option>
+                    {allUnits.map(u => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1208,6 +1248,158 @@ export default function KelolaShopPage() {
               <button
                 type="button"
                 onClick={() => setIsCatModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                Selesai
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL TAMBAH, EDIT & HAPUS SATUAN UNIT */}
+      {isUnitModalOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-zinc-200">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+              <div>
+                <h3 className="font-bold text-zinc-900 text-base">
+                  Kelola Satuan Unit Bahan
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Tambah, ubah, atau hapus satuan unit bahan baku
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsUnitModalOpen(false);
+                  setEditingUnit(null);
+                }}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newUnitName.trim()) return;
+                handleAddIngredientUnit(newUnitName);
+                setNewUnitName('');
+              }}
+              className="mt-4 flex gap-2"
+            >
+              <input
+                type="text"
+                value={newUnitName}
+                onChange={(e) => setNewUnitName(e.target.value)}
+                placeholder="Nama satuan baru (mis. botol, pack)..."
+                className="flex-1 text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+              >
+                <Plus className="w-4 h-4" /> Tambah
+              </button>
+            </form>
+
+            <div className="mt-4 space-y-2 max-h-60 overflow-y-auto pr-1">
+              {ingredientUnits.length === 0 ? (
+                <p className="text-xs text-zinc-400 text-center py-6">
+                  Belum ada satuan unit.
+                </p>
+              ) : (
+                ingredientUnits.map(unit => {
+                  const isEditing = editingUnit === unit;
+                  return (
+                    <div
+                      key={unit}
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-zinc-50 border border-zinc-200"
+                    >
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          value={editingUnitValue}
+                          onChange={(e) => setEditingUnitValue(e.target.value)}
+                          autoFocus
+                          className="flex-1 text-xs px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-zinc-900 font-semibold focus:outline-none"
+                        />
+                      ) : (
+                        <span className="text-xs font-semibold text-zinc-800">
+                          {unit}
+                        </span>
+                      )}
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isEditing ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const trimmed = editingUnitValue.trim();
+                                await handleEditIngredientUnit(unit, trimmed);
+                                if (trimmed && belanjaData.unit === unit) {
+                                  setBelanjaData(prev => ({ ...prev, unit: trimmed }));
+                                }
+                                if (trimmed && newIngData.unit === unit) {
+                                  setNewIngData((prev: any) => ({ ...prev, unit: trimmed }));
+                                }
+                                setEditingUnit(null);
+                              }}
+                              className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition"
+                              title="Simpan"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingUnit(null)}
+                              className="p-1.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-600 transition"
+                              title="Batal"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              title={`Edit satuan ${unit}`}
+                              onClick={() => {
+                                setEditingUnit(unit);
+                                setEditingUnitValue(unit);
+                              }}
+                              className="p-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-200 text-zinc-600 hover:text-emerald-700 transition"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title={`Hapus satuan ${unit}`}
+                              onClick={() => handleDeleteIngredientUnit(unit)}
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-zinc-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsUnitModalOpen(false);
+                  setEditingUnit(null);
+                }}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
               >
                 Selesai

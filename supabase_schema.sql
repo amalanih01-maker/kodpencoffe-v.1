@@ -66,6 +66,20 @@ insert into ingredient_categories (name) values
 ('Kemasan')
 on conflict (name) do nothing;
 
+create table if not exists ingredient_units (
+    name text primary key,
+    created_at timestamp with time zone default now()
+);
+
+insert into ingredient_units (name) values
+('gram'),
+('ml'),
+('kaleng'),
+('pcs'),
+('kg'),
+('liter')
+on conflict (name) do nothing;
+
 create table if not exists ingredients (
     id text primary key default ('ING_' || gen_random_uuid()),
     name text not null,
@@ -292,6 +306,7 @@ alter table transactions disable row level security;
 alter table transaction_items disable row level security;
 alter table ingredient_mutation_logs disable row level security;
 alter table ingredient_categories disable row level security;
+alter table ingredient_units disable row level security;
 alter table ingredient_expenses disable row level security;
 alter table draft_orders disable row level security;
 
@@ -330,5 +345,8 @@ begin
   end if;
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredient_categories') then
     alter publication supabase_realtime add table ingredient_categories;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredient_units') then
+    alter publication supabase_realtime add table ingredient_units;
   end if;
 end $$;

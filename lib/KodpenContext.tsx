@@ -64,6 +64,10 @@ interface KodpenContextType {
   ingredientCategories: string[];
   handleAddIngredientCategory: (cat: string) => void;
   handleDeleteIngredientCategory: (cat: string) => void;
+  ingredientUnits: string[];
+  handleAddIngredientUnit: (unit: string) => Promise<void>;
+  handleEditIngredientUnit: (oldUnit: string, newUnit: string) => Promise<void>;
+  handleDeleteIngredientUnit: (unit: string) => Promise<void>;
   transactions: Transaction[];
   draftOrders: DraftOrder[];
   activeDraftId: string | null;
@@ -141,6 +145,7 @@ const DEFAULT_INGREDIENT_CATEGORIES = [
   'Bubuk & Perasa',
   'Kemasan'
 ];
+const DEFAULT_INGREDIENT_UNITS = ['gram', 'ml', 'kaleng', 'pcs', 'kg', 'liter'];
 
 export function KodpenProvider({ children }: { children: ReactNode }) {
   const [outlets, setOutlets] = useState<Outlet[]>(SeedOutlets);
@@ -152,6 +157,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   const [ingredientLogs, setIngredientLogs] = useState<IngredientLog[]>(SeedIngredientLogs);
   const [ingredientExpenses, setIngredientExpenses] = useState<IngredientExpense[]>([]);
   const [ingredientCategories, setIngredientCategories] = useState<string[]>(DEFAULT_INGREDIENT_CATEGORIES);
+  const [ingredientUnits, setIngredientUnits] = useState<string[]>(DEFAULT_INGREDIENT_UNITS);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [draftOrders, setDraftOrders] = useState<DraftOrder[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
@@ -221,6 +227,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           if (parsed.ingredientExpenses) setIngredientExpenses(parsed.ingredientExpenses);
           if (parsed.ingredientCategories && Array.isArray(parsed.ingredientCategories)) {
             setIngredientCategories(parsed.ingredientCategories);
+          }
+          if (parsed.ingredientUnits && Array.isArray(parsed.ingredientUnits)) {
+            setIngredientUnits(parsed.ingredientUnits);
           }
           if (parsed.transactions) setTransactions(parsed.transactions);
           if (parsed.draftOrders) setDraftOrders(parsed.draftOrders);
@@ -324,6 +333,15 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           return next;
         });
       })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'ingredient_units' }, (payload: any) => {
+        const deletedName = payload?.old?.name;
+        if (!deletedName) return;
+        setIngredientUnits(prev => {
+          const next = prev.filter(u => u !== deletedName);
+          saveStateLocally({ ingredientUnits: next });
+          return next;
+        });
+      })
       .subscribe();
 
     return () => {
@@ -342,6 +360,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     ingredientLogs: IngredientLog[];
     ingredientExpenses: IngredientExpense[];
     ingredientCategories: string[];
+    ingredientUnits: string[];
     transactions: Transaction[];
     draftOrders: DraftOrder[];
     activeOutletId: string;
@@ -358,6 +377,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientLogs: overrides?.ingredientLogs || ingredientLogs,
         ingredientExpenses: overrides?.ingredientExpenses || ingredientExpenses,
         ingredientCategories: overrides?.ingredientCategories || ingredientCategories,
+        ingredientUnits: overrides?.ingredientUnits || ingredientUnits,
         transactions: overrides?.transactions || transactions,
         draftOrders: overrides?.draftOrders || draftOrders,
         activeOutletId: overrides?.activeOutletId || activeOutletId,
@@ -390,7 +410,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         { data: sbLogs, error: logErr },
         { data: sbTxs, error: txErr },
         { data: sbDrafts, error: draftErr },
-        { data: sbCategories, error: catErr }
+        { data: sbCategories, error: catErr },
+        { data: sbUnits, error: unitErr }
       ] = await Promise.all([
         client.from('outlets').select('id, code, name, address').order('id', { ascending: true }),
         client.from('app_users').select('id, name, username, password, role, outlet_id, active'),
@@ -401,7 +422,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         client.from('ingredient_mutation_logs').select('id, outlet_id, ingredient_id, ingredient_name, type, delta, note, created_at').order('created_at', { ascending: false }).limit(100),
         client.from('transactions').select('*').order('created_at', { ascending: false }).limit(150),
         client.from('draft_orders').select('*').order('created_at', { ascending: false }).limit(100),
-        client.from('ingredient_categories').select('name').order('name', { ascending: true })
+        client.from('ingredient_categories').select('name').order('name', { ascending: true }),
+        client.from('ingredient_units').select('name').order('name', { ascending: true })
       ]);
 
       // Fetch ingredient_expenses WITHOUT heavy receipt_image base64 blob
@@ -575,6 +597,12 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         localPatch.ingredientCategories = mappedCats;
       }
 
+      if (!unitErr && sbUnits && sbUnits.length > 0) {
+        const mappedUnits = sbUnits.map((u: any) => u.name).filter(Boolean);
+        setIngredientUnits(mappedUnits);
+        localPatch.ingredientUnits = mappedUnits;
+      }
+
       if (!expErr && sbExpenses !== null) {
         const mappedExp: IngredientExpense[] = sbExpenses.map((ex: any) => {
           const cached = ingredientExpenses.find(prevEx => prevEx.id === ex.id);
@@ -717,6 +745,12 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientCategories.length > 0
           ? client.from('ingredient_categories').upsert(
               ingredientCategories.map(name => ({ name })),
+              { onConflict: 'name' }
+            )
+          : Promise.resolve(),
+        ingredientUnits.length > 0
+          ? client.from('ingredient_units').upsert(
+              ingredientUnits.map(name => ({ name })),
               { onConflict: 'name' }
             )
           : Promise.resolve(),
@@ -1970,6 +2004,77 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast(`Kategori "${cat}" dihapus.`, 'info');
   };
 
+  const handleAddIngredientUnit = async (unit: string) => {
+    const clean = unit.trim();
+    if (!clean) {
+      showToast('Nama satuan unit tidak boleh kosong!', 'warning');
+      return;
+    }
+    if (ingredientUnits.some(u => u.toLowerCase() === clean.toLowerCase())) {
+      showToast(`Satuan unit "${clean}" sudah ada!`, 'warning');
+      return;
+    }
+    const next = [...ingredientUnits, clean];
+    setIngredientUnits(next);
+    saveStateLocally({ ingredientUnits: next });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_units').upsert({ name: clean }, { onConflict: 'name' });
+      } catch (e) {}
+    }
+
+    showToast(`Satuan unit "${clean}" berhasil ditambahkan!`, 'success');
+  };
+
+  const handleEditIngredientUnit = async (oldUnit: string, newUnit: string) => {
+    const cleanNew = newUnit.trim();
+    if (!cleanNew) {
+      showToast('Nama satuan unit tidak boleh kosong!', 'warning');
+      return;
+    }
+    if (oldUnit === cleanNew) return;
+    if (ingredientUnits.some(u => u !== oldUnit && u.toLowerCase() === cleanNew.toLowerCase())) {
+      showToast(`Satuan unit "${cleanNew}" sudah ada!`, 'warning');
+      return;
+    }
+
+    const nextUnits = ingredientUnits.map(u => (u === oldUnit ? cleanNew : u));
+    const nextIngredients = ingredients.map(ing =>
+      ing.unit === oldUnit ? { ...ing, unit: cleanNew } : ing
+    );
+    setIngredientUnits(nextUnits);
+    setIngredients(nextIngredients);
+    saveStateLocally({ ingredientUnits: nextUnits, ingredients: nextIngredients });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_units').delete().eq('name', oldUnit);
+        await client.from('ingredient_units').upsert({ name: cleanNew }, { onConflict: 'name' });
+        await client.from('ingredients').update({ unit: cleanNew }).eq('unit', oldUnit);
+      } catch (e) {}
+    }
+
+    showToast(`Satuan unit "${oldUnit}" diubah menjadi "${cleanNew}"!`, 'success');
+  };
+
+  const handleDeleteIngredientUnit = async (unit: string) => {
+    const next = ingredientUnits.filter(u => u !== unit);
+    setIngredientUnits(next);
+    saveStateLocally({ ingredientUnits: next });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_units').delete().eq('name', unit);
+      } catch (e) {}
+    }
+
+    showToast(`Satuan unit "${unit}" dihapus.`, 'info');
+  };
+
   const handleLogout = () => {
     setCurrentUser(null);
     setCart([]);
@@ -1997,6 +2102,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientCategories,
         handleAddIngredientCategory,
         handleDeleteIngredientCategory,
+        ingredientUnits,
+        handleAddIngredientUnit,
+        handleEditIngredientUnit,
+        handleDeleteIngredientUnit,
         transactions,
         draftOrders,
         activeDraftId,
