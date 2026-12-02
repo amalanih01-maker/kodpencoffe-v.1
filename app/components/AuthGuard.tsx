@@ -23,7 +23,6 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       router.replace('/login');
       return;
     }
-    // User Kasir hanya boleh mengakses Mode Kasir (POS)
     if (currentUser && isKasir && !isLoginPage && !isPosMode) {
       router.replace('/transaksi');
     }
@@ -31,29 +30,28 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-[#050505]">
+        <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
       </div>
     );
   }
 
   if (!currentUser && !isLoginPage) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-[#050505]">
+        <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
       </div>
     );
   }
 
   if (currentUser && isKasir && !isLoginPage && !isPosMode) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-[#050505]">
+        <Loader2 className="w-8 h-8 text-[#D4AF37] animate-spin" />
       </div>
     );
   }
 
-  // Halaman Login & Mode Kasir (POS) tampil full-screen tanpa Sidebar Dashboard
   if (isLoginPage || isPosMode || isKasir) {
     return (
       <ClientErrorBoundary>
@@ -62,9 +60,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Layout Dashboard Superadmin (Sidebar + Header)
   return (
-    <div className="flex flex-col lg:flex-row min-h-screen">
+    <div className="flex flex-col lg:flex-row min-h-screen bg-[#050505]">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />

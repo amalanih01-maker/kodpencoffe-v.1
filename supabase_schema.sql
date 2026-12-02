@@ -91,7 +91,19 @@ create table if not exists transactions (
 alter table transactions add column if not exists paid numeric not null default 0;
 alter table transactions add column if not exists change numeric not null default 0;
 alter table transactions add column if not exists items jsonb default '[]'::jsonb;
+alter table transactions add column if not exists customer_name text;
+alter table transactions add column if not exists table_number text;
 alter table transactions add column if not exists created_at timestamp with time zone default now();
+
+create table if not exists draft_orders (
+    id text primary key,
+    outlet_id text not null,
+    customer_name text not null,
+    table_number text not null,
+    items jsonb default '[]'::jsonb,
+    total numeric not null default 0,
+    created_at timestamp with time zone default now()
+);
 
 create table if not exists transaction_items (
     id uuid default gen_random_uuid() primary key,
@@ -235,6 +247,7 @@ alter table ingredient_stocks disable row level security;
 alter table transactions disable row level security;
 alter table transaction_items disable row level security;
 alter table ingredient_mutation_logs disable row level security;
+alter table draft_orders disable row level security;
 
 -- 8. Daftarkan Tabel ke Supabase Realtime Replication
 do $$
@@ -259,5 +272,8 @@ begin
   end if;
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'app_users') then
     alter publication supabase_realtime add table app_users;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'draft_orders') then
+    alter publication supabase_realtime add table draft_orders;
   end if;
 end $$;

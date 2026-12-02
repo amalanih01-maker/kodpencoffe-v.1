@@ -13,9 +13,9 @@ import {
 import { useKodpen, formatDateTime } from '@/lib/KodpenContext';
 
 const OUTLET_HEADER_STYLES = [
-  'bg-emerald-50/70 text-emerald-700',
-  'bg-sky-50/70 text-sky-700',
-  'bg-amber-50/70 text-amber-800'
+  'bg-[#D4AF37]/15 text-[#F3E5AB]',
+  'bg-[#D4AF37]/10 text-[#D4AF37]',
+  'bg-[#D4AF37]/15 text-amber-300'
 ];
 
 const DEFAULT_CATEGORIES = [
@@ -48,7 +48,6 @@ export default function KelolaShopPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Quick Restock (+) or Koreksi (Pencil) modal for an Ingredient in an Outlet
   const [ingStockModal, setIngStockModal] = useState<{
     mode: 'restock' | 'edit';
     outletId: string;
@@ -61,7 +60,6 @@ export default function KelolaShopPage() {
     note: string;
   } | null>(null);
 
-  // Add / Edit Ingredient Info modal
   const [isModalIngOpen, setIsModalIngOpen] = useState(false);
   const [newIngData, setNewIngData] = useState<any>({
     name: '',
@@ -153,20 +151,20 @@ export default function KelolaShopPage() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* MAIN RAW MATERIALS CARD (MATCHING IMAGE 3) */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+      {/* MAIN RAW MATERIALS CARD (BLACK & GOLD) */}
+      <div className="bg-[#0B0C0E] rounded-2xl border border-[#D4AF37]/20 overflow-hidden">
         {/* Card Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+        <div className="p-4 sm:p-5 border-b border-[#D4AF37]/15 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-bold text-slate-900 text-base">
+              <h3 className="font-bold text-[#F3E5AB] text-base">
                 Manajemen Stok Bahan Baku (Raw Materials)
               </h3>
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase tracking-wider">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">
                 SUPERADMIN ONLY
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-zinc-400 mt-0.5">
               Kelola stok Espresso Beans, KSM, Creamer, Susu UHT, dan bahan baku lainnya per outlet
             </p>
           </div>
@@ -175,7 +173,7 @@ export default function KelolaShopPage() {
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+              className="text-xs font-semibold text-[#F3E5AB] bg-[#141519] border border-[#D4AF37]/30 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#D4AF37] cursor-pointer"
             >
               <option value="Semua">Semua Kategori Bahan</option>
               {allCategories.map(cat => (
@@ -184,20 +182,20 @@ export default function KelolaShopPage() {
             </select>
 
             <div className="relative flex-1 sm:w-52">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#D4AF37] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari bahan baku..."
-                className="w-full pl-10 pr-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+                className="w-full pl-10 pr-3.5 py-2 text-xs rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37] transition"
               />
             </div>
 
             <button
               type="button"
               onClick={handleOpenAddIng}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5 shrink-0"
+              className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-extrabold shadow-sm transition flex items-center gap-1.5 shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Bahan Baru</span>
@@ -208,13 +206,13 @@ export default function KelolaShopPage() {
         {/* Table / Empty State */}
         {filteredIngredients.length === 0 ? (
           <div className="p-16 text-center flex flex-col items-center justify-center">
-            <div className="w-16 h-16 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#D4AF37] flex items-center justify-center mb-4">
               <FlaskConical className="w-8 h-8" />
             </div>
-            <h4 className="font-bold text-slate-800 text-base mb-1">
+            <h4 className="font-bold text-[#F3E5AB] text-base mb-1">
               {ingredients.length === 0 ? 'Belum Ada Bahan Baku' : 'Bahan Baku Tidak Ditemukan'}
             </h4>
-            <p className="text-xs text-slate-500 max-w-sm mb-5">
+            <p className="text-xs text-zinc-400 max-w-sm mb-5">
               {ingredients.length === 0
                 ? 'Daftar bahan baku masih kosong. Tambahkan Espresso Beans, Susu UHT, KSM, atau Sirup untuk mengelola stok tiap outlet.'
                 : 'Tidak ada bahan baku yang cocok dengan kategori atau pencarian Anda.'}
@@ -223,7 +221,7 @@ export default function KelolaShopPage() {
               <button
                 type="button"
                 onClick={handleOpenAddIng}
-                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition flex items-center gap-2"
+                className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-extrabold shadow-sm transition flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" /> Tambah Bahan Baku Sekarang
               </button>
@@ -233,9 +231,9 @@ export default function KelolaShopPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <th className="py-3.5 px-5 bg-slate-50/70">NAMA BAHAN BAKU</th>
-                  <th className="py-3.5 px-4 bg-slate-50/70">KATEGORI & SATUAN</th>
+                <tr className="border-b border-[#D4AF37]/20 text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                  <th className="py-3.5 px-5 bg-[#07080A]">NAMA BAHAN BAKU</th>
+                  <th className="py-3.5 px-4 bg-[#07080A]">KATEGORI & SATUAN</th>
                   {displayedOutlets.map((o) => {
                     const idx = outlets.findIndex(orig => orig.id === o.id);
                     return (
@@ -247,13 +245,13 @@ export default function KelolaShopPage() {
                       </th>
                     );
                   })}
-                  <th className="py-3.5 px-4 text-center bg-slate-50/70">
+                  <th className="py-3.5 px-4 text-center bg-[#07080A]">
                     {isAllOutlets ? 'TOTAL SEMUA' : 'TOTAL OUTLET'}
                   </th>
-                  <th className="py-3.5 px-5 text-right bg-slate-50/70">KELOLA BAHAN</th>
+                  <th className="py-3.5 px-5 text-right bg-[#07080A]">KELOLA BAHAN</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#D4AF37]/10">
                 {filteredIngredients.map(ing => {
                   const minAlert = ing.min_stock ?? ing.minStock ?? 0;
                   const totalStock = displayedOutlets.reduce(
@@ -262,28 +260,25 @@ export default function KelolaShopPage() {
                   );
 
                   return (
-                    <tr key={ing.id} className="hover:bg-slate-50/60 transition">
-                      {/* Nama Bahan Baku + Min Alert */}
+                    <tr key={ing.id} className="hover:bg-[#D4AF37]/5 transition">
                       <td className="py-4 px-5">
-                        <p className="font-bold text-slate-900 text-xs">{ing.name}</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
+                        <p className="font-bold text-zinc-100 text-xs">{ing.name}</p>
+                        <p className="text-[11px] text-zinc-500 mt-0.5">
                           Min. Alert: {formatNumberID(minAlert)} {ing.unit}
                         </p>
                       </td>
 
-                      {/* Kategori & Satuan */}
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-medium">
+                          <span className="px-2.5 py-0.5 rounded-md bg-[#141519] border border-[#D4AF37]/20 text-zinc-200 text-[11px] font-medium">
                             {ing.category}
                           </span>
-                          <span className="text-indigo-600 font-semibold text-[11px]">
+                          <span className="text-[#D4AF37] font-semibold text-[11px]">
                             ({ing.unit})
                           </span>
                         </div>
                       </td>
 
-                      {/* Kolom per Outlet */}
                       {displayedOutlets.map(o => {
                         const val = ingredientStocks[o.id]?.[ing.id] ?? 0;
                         const isLow = val <= minAlert;
@@ -293,15 +288,15 @@ export default function KelolaShopPage() {
                           <td key={o.id} className="py-4 px-4 text-center">
                             <div className="inline-flex flex-col items-center">
                               <div
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border shadow-2xs ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
                                   isLow
-                                    ? 'border-amber-300 bg-amber-50/60'
-                                    : 'border-slate-200 bg-white'
+                                    ? 'border-amber-500/70 bg-amber-950/40'
+                                    : 'border-[#D4AF37]/25 bg-[#121318]'
                                 }`}
                               >
                                 <span
                                   className={`font-bold min-w-[26px] text-center ${
-                                    isLow ? 'text-amber-800' : 'text-slate-900'
+                                    isLow ? 'text-amber-300' : 'text-[#F3E5AB]'
                                   }`}
                                 >
                                   {formatNumberID(val)}
@@ -324,7 +319,7 @@ export default function KelolaShopPage() {
                                           note: 'Restock Bahan Baku Masuk'
                                         })
                                       }
-                                      className="w-5 h-5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-600 flex items-center justify-center transition"
+                                      className="w-5 h-5 rounded-full bg-[#D4AF37]/20 hover:bg-[#D4AF37] text-[#F3E5AB] hover:text-[#050505] flex items-center justify-center transition"
                                     >
                                       <Plus className="w-3 h-3" />
                                     </button>
@@ -344,7 +339,7 @@ export default function KelolaShopPage() {
                                           note: 'Koreksi Stok Opname'
                                         })
                                       }
-                                      className="w-5 h-5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center transition"
+                                      className="w-5 h-5 rounded-full hover:bg-[#D4AF37]/20 text-zinc-400 hover:text-[#F3E5AB] flex items-center justify-center transition"
                                     >
                                       <Pencil className="w-3 h-3" />
                                     </button>
@@ -352,7 +347,7 @@ export default function KelolaShopPage() {
                                 )}
                               </div>
                               {isLow && (
-                                <span className="text-[10px] font-bold text-amber-600 mt-1">
+                                <span className="text-[10px] font-bold text-amber-400 mt-1">
                                   Menipis
                                 </span>
                               )}
@@ -361,21 +356,19 @@ export default function KelolaShopPage() {
                         );
                       })}
 
-                      {/* Total Semua */}
                       <td className="py-4 px-4 text-center whitespace-nowrap">
-                        <span className="font-extrabold text-indigo-600 text-xs">
+                        <span className="font-extrabold text-[#D4AF37] text-xs">
                           {formatNumberID(totalStock)}
                         </span>{' '}
-                        <span className="text-slate-500 text-[11px] font-medium">{ing.unit}</span>
+                        <span className="text-zinc-400 text-[11px] font-medium">{ing.unit}</span>
                       </td>
 
-                      {/* Kelola Bahan */}
                       <td className="py-4 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => handleOpenEditIng(ing)}
-                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] transition"
+                            className="px-3 py-1.5 rounded-xl bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/25 text-[#F3E5AB] font-semibold text-[11px] transition"
                           >
                             Edit Info
                           </button>
@@ -383,7 +376,7 @@ export default function KelolaShopPage() {
                             type="button"
                             onClick={() => handleDeleteIngredientDef(ing.id)}
                             title="Hapus Bahan Baku"
-                            className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-500 transition"
+                            className="p-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/30 text-rose-400 transition"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -399,20 +392,20 @@ export default function KelolaShopPage() {
       </div>
 
       {/* RIWAYAT MUTASI STOK BAHAN BAKU */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
-        <div className="p-4 sm:p-5 border-b border-slate-100">
-          <h4 className="font-bold text-slate-900 text-sm">Riwayat Mutasi Stok Bahan Baku</h4>
-          <p className="text-xs text-slate-500">Log otomatis pengurangan dari penjualan POS dan penambahan restock</p>
+      <div className="bg-[#0B0C0E] rounded-2xl border border-[#D4AF37]/20 overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-[#D4AF37]/15">
+          <h4 className="font-bold text-[#F3E5AB] text-sm">Riwayat Mutasi Stok Bahan Baku</h4>
+          <p className="text-xs text-zinc-400">Log otomatis pengurangan dari penjualan POS dan penambahan restock</p>
         </div>
         {filteredLogs.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-xs">
+          <div className="p-8 text-center text-zinc-500 text-xs">
             Belum ada log mutasi bahan baku.
           </div>
         ) : (
           <div className="overflow-x-auto max-h-72">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 text-[11px] font-bold uppercase text-slate-500 border-b border-slate-200">
+                <tr className="bg-[#07080A] text-[11px] font-bold uppercase text-[#D4AF37] border-b border-[#D4AF37]/20">
                   <th className="py-2.5 px-4">WAKTU</th>
                   <th className="py-2.5 px-4">OUTLET</th>
                   <th className="py-2.5 px-4">BAHAN BAKU</th>
@@ -421,21 +414,21 @@ export default function KelolaShopPage() {
                   <th className="py-2.5 px-4">CATATAN</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#D4AF37]/10">
                 {filteredLogs.map(log => (
-                  <tr key={log.id} className="hover:bg-slate-50/80">
-                    <td className="py-2.5 px-4 text-slate-500">{formatDateTime(log.timestamp)}</td>
-                    <td className="py-2.5 px-4 font-semibold text-slate-700">{outlets.find(o => o.id === log.outletId)?.name || 'Outlet 1'}</td>
-                    <td className="py-2.5 px-4 font-bold text-slate-800">{log.ingredientName}</td>
+                  <tr key={log.id} className="hover:bg-[#D4AF37]/5">
+                    <td className="py-2.5 px-4 text-zinc-400">{formatDateTime(log.timestamp)}</td>
+                    <td className="py-2.5 px-4 font-semibold text-zinc-200">{outlets.find(o => o.id === log.outletId)?.name || 'Outlet 1'}</td>
+                    <td className="py-2.5 px-4 font-bold text-[#F3E5AB]">{log.ingredientName}</td>
                     <td className="py-2.5 px-4">
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        log.type.includes('+') ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                        log.type.includes('+') ? 'bg-[#D4AF37]/20 text-[#F3E5AB]' : 'bg-rose-950/60 text-rose-300'
                       }`}>
                         {log.type}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 font-bold font-mono text-slate-900">{log.delta}</td>
-                    <td className="py-2.5 px-4 text-slate-500">{log.note}</td>
+                    <td className="py-2.5 px-4 font-bold font-mono text-[#D4AF37]">{log.delta}</td>
+                    <td className="py-2.5 px-4 text-zinc-400">{log.note}</td>
                   </tr>
                 ))}
               </tbody>
@@ -446,36 +439,36 @@ export default function KelolaShopPage() {
 
       {/* MODAL RESTOCK (+) / KOREKSI (PENCIL) BAHAN BAKU */}
       {ingStockModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-[#0D0E12] rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-[#D4AF37]/30">
+            <div className="flex items-center justify-between pb-3 border-b border-[#D4AF37]/15">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">
+                <h3 className="font-bold text-[#F3E5AB] text-base">
                   {ingStockModal.mode === 'restock' ? 'Tambah Stok Bahan (+)' : 'Koreksi Stok Bahan'}
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  {ingStockModal.ingredientName} • <strong className="text-indigo-600">{ingStockModal.outletName}</strong>
+                <p className="text-[11px] text-zinc-400">
+                  {ingStockModal.ingredientName} • <strong className="text-[#D4AF37]">{ingStockModal.outletName}</strong>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIngStockModal(null)}
-                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
+                className="p-1 rounded-lg text-zinc-400 hover:bg-[#D4AF37]/10 hover:text-[#F3E5AB]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleConfirmIngStock} className="mt-4 space-y-4">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-medium">Stok Saat Ini:</span>
-                <span className="font-extrabold text-slate-900">
+              <div className="p-3 rounded-xl bg-[#07080A] border border-[#D4AF37]/20 flex items-center justify-between text-xs">
+                <span className="text-zinc-400 font-medium">Stok Saat Ini:</span>
+                <span className="font-extrabold text-[#F3E5AB]">
                   {formatNumberID(ingStockModal.currentStock)} {ingStockModal.unit}
                 </span>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-[#F3E5AB] mb-1">
                   {ingStockModal.mode === 'restock'
                     ? `Jumlah Tambahan (${ingStockModal.unit}):`
                     : `Set Stok Baru (${ingStockModal.unit}):`}
@@ -485,7 +478,7 @@ export default function KelolaShopPage() {
                   min={0}
                   value={ingStockModal.amount}
                   onChange={(e) => setIngStockModal({ ...ingStockModal, amount: Number(e.target.value) || 0 })}
-                  className="w-full text-sm font-bold px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full text-sm font-bold px-3.5 py-2.5 rounded-xl bg-[#060708] border border-[#D4AF37]/30 text-[#F3E5AB] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
                   required
                 />
               </div>
@@ -500,7 +493,7 @@ export default function KelolaShopPage() {
                       key={q}
                       type="button"
                       onClick={() => setIngStockModal({ ...ingStockModal, amount: q })}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] transition"
+                      className="px-2.5 py-1 rounded-lg bg-[#D4AF37]/15 hover:bg-[#D4AF37] text-[#F3E5AB] hover:text-[#050505] border border-[#D4AF37]/30 font-bold text-[11px] transition"
                     >
                       +{formatNumberID(q)}
                     </button>
@@ -509,13 +502,13 @@ export default function KelolaShopPage() {
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Catatan:</label>
+                <label className="block text-xs font-bold text-[#F3E5AB] mb-1">Catatan:</label>
                 <input
                   type="text"
                   value={ingStockModal.note}
                   onChange={(e) => setIngStockModal({ ...ingStockModal, note: e.target.value })}
                   placeholder="Contoh: Kiriman Supplier / Stock Opname"
-                  className="w-full text-xs px-3.5 py-2 rounded-xl border border-slate-200"
+                  className="w-full text-xs px-3.5 py-2 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-zinc-100"
                 />
               </div>
 
@@ -523,13 +516,13 @@ export default function KelolaShopPage() {
                 <button
                   type="button"
                   onClick={() => setIngStockModal(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
+                  className="px-4 py-2 rounded-xl bg-[#141519] border border-zinc-700 text-zinc-200 text-xs font-semibold"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5"
+                  className="px-5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-extrabold shadow-sm flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" /> Simpan Stok
                 </button>
@@ -541,37 +534,37 @@ export default function KelolaShopPage() {
 
       {/* MODAL TAMBAH / EDIT INFO BAHAN BAKU */}
       {isModalIngOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-[#0D0E12] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#D4AF37]/30 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-[#D4AF37]/15">
+              <h3 className="font-bold text-[#F3E5AB] text-base">
                 {newIngData.id ? 'Edit Info Bahan Baku' : 'Tambah Bahan Baku Baru'}
               </h3>
-              <button onClick={() => setIsModalIngOpen(false)} className="p-1 rounded-lg text-slate-400">
+              <button onClick={() => setIsModalIngOpen(false)} className="p-1 rounded-lg text-zinc-400 hover:text-[#F3E5AB]">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSaveIng} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nama Bahan Baku:</label>
+                <label className="block text-xs font-bold text-[#F3E5AB] mb-1">Nama Bahan Baku:</label>
                 <input
                   type="text"
                   value={newIngData.name}
                   onChange={(e) => setNewIngData({ ...newIngData, name: e.target.value })}
                   placeholder="Contoh: Espresso Beans (House Blend)"
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Kategori:</label>
+                  <label className="block text-xs font-bold text-[#F3E5AB] mb-1">Kategori:</label>
                   <select
                     value={newIngData.category}
                     onChange={(e) => setNewIngData({ ...newIngData, category: e.target.value })}
-                    className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-zinc-100"
                   >
                     <option value="Kopi">Kopi</option>
                     <option value="Susu & Dairy">Susu & Dairy</option>
@@ -581,11 +574,11 @@ export default function KelolaShopPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Satuan Unit:</label>
+                  <label className="block text-xs font-bold text-[#F3E5AB] mb-1">Satuan Unit:</label>
                   <select
                     value={newIngData.unit}
                     onChange={(e) => setNewIngData({ ...newIngData, unit: e.target.value })}
-                    className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
+                    className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-zinc-100"
                   >
                     <option value="gram">gram</option>
                     <option value="ml">ml</option>
@@ -598,65 +591,65 @@ export default function KelolaShopPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Batas Minimum Peringatan Stok (Min. Alert):</label>
+                <label className="block text-xs font-bold text-[#F3E5AB] mb-1">Batas Minimum Peringatan Stok (Min. Alert):</label>
                 <input
                   type="number"
                   min={0}
                   value={newIngData.minStock}
                   onChange={(e) => setNewIngData({ ...newIngData, minStock: Number(e.target.value) || 0 })}
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl border border-slate-200"
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-[#F3E5AB] font-bold"
                 />
               </div>
 
               {!newIngData.id && (
-                <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <p className="text-[11px] font-bold text-slate-600">Stok Awal Per Outlet ({newIngData.unit}):</p>
+                <div className="pt-2 border-t border-[#D4AF37]/15 space-y-2">
+                  <p className="text-[11px] font-bold text-zinc-300">Stok Awal Per Outlet ({newIngData.unit}):</p>
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
-                      <label className="block text-[10px] font-semibold text-emerald-700 mb-1">Outlet 1</label>
+                      <label className="block text-[10px] font-semibold text-[#F3E5AB] mb-1">Outlet 1</label>
                       <input
                         type="number"
                         min={0}
                         value={newIngData.initO1}
                         onChange={(e) => setNewIngData({ ...newIngData, initO1: Number(e.target.value) || 0 })}
-                        className="w-full text-xs px-2.5 py-2 rounded-xl border border-slate-200 font-bold"
+                        className="w-full text-xs px-2.5 py-2 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-[#F3E5AB] font-bold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-semibold text-sky-700 mb-1">Outlet 2</label>
+                      <label className="block text-[10px] font-semibold text-[#D4AF37] mb-1">Outlet 2</label>
                       <input
                         type="number"
                         min={0}
                         value={newIngData.initO2}
                         onChange={(e) => setNewIngData({ ...newIngData, initO2: Number(e.target.value) || 0 })}
-                        className="w-full text-xs px-2.5 py-2 rounded-xl border border-slate-200 font-bold"
+                        className="w-full text-xs px-2.5 py-2 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-[#F3E5AB] font-bold"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-semibold text-amber-700 mb-1">Outlet 3</label>
+                      <label className="block text-[10px] font-semibold text-amber-300 mb-1">Outlet 3</label>
                       <input
                         type="number"
                         min={0}
                         value={newIngData.initO3}
                         onChange={(e) => setNewIngData({ ...newIngData, initO3: Number(e.target.value) || 0 })}
-                        className="w-full text-xs px-2.5 py-2 rounded-xl border border-slate-200 font-bold"
+                        className="w-full text-xs px-2.5 py-2 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-[#F3E5AB] font-bold"
                       />
                     </div>
                   </div>
                 </div>
               )}
 
-              <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100">
+              <div className="pt-3 flex items-center justify-end gap-3 border-t border-[#D4AF37]/15">
                 <button
                   type="button"
                   onClick={() => setIsModalIngOpen(false)}
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+                  className="px-4 py-2.5 rounded-xl bg-[#141519] hover:bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-semibold"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-extrabold shadow-sm flex items-center gap-2"
                 >
                   <Check className="w-4 h-4" /> Simpan Bahan
                 </button>

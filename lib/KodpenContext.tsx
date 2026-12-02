@@ -9,7 +9,8 @@ import {
   Ingredient, 
   Transaction, 
   CartItem, 
-  IngredientLog 
+  IngredientLog,
+  DraftOrder
 } from '@/lib/types';
 import { 
   SeedOutlets, 
@@ -59,6 +60,15 @@ interface KodpenContextType {
   ingredientStocks: Record<string, Record<string, number>>;
   ingredientLogs: IngredientLog[];
   transactions: Transaction[];
+  draftOrders: DraftOrder[];
+  activeDraftId: string | null;
+  customerName: string;
+  setCustomerName: (name: string) => void;
+  tableNumber: string;
+  setTableNumber: (table: string) => void;
+  handleSaveDraftOrder: (name?: string, table?: string) => Promise<boolean>;
+  handleLoadDraftOrder: (draftId: string) => void;
+  handleDeleteDraftOrder: (draftId: string) => Promise<void>;
   cart: CartItem[];
   addToCart: (product: Product) => void;
   updateCartQty: (productId: string, delta: number) => void;
@@ -107,6 +117,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   const [ingredientStocks, setIngredientStocks] = useState<Record<string, Record<string, number>>>(SeedIngredientStocks);
   const [ingredientLogs, setIngredientLogs] = useState<IngredientLog[]>(SeedIngredientLogs);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [draftOrders, setDraftOrders] = useState<DraftOrder[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [customerName, setCustomerName] = useState<string>('');
+  const [tableNumber, setTableNumber] = useState<string>('');
 
   const [currentUser, setCurrentUserState] = useState<UserType | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -168,6 +182,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           if (parsed.ingredientStocks) setIngredientStocks(parsed.ingredientStocks);
           if (parsed.ingredientLogs) setIngredientLogs(parsed.ingredientLogs);
           if (parsed.transactions) setTransactions(parsed.transactions);
+          if (parsed.draftOrders) setDraftOrders(parsed.draftOrders);
           if (parsed.activeOutletId) setActiveOutletId(parsed.activeOutletId);
         } catch (e) {
           console.error('Error loading state from localStorage:', e);
@@ -198,6 +213,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     ingredientStocks: Record<string, Record<string, number>>;
     ingredientLogs: IngredientLog[];
     transactions: Transaction[];
+    draftOrders: DraftOrder[];
     activeOutletId: string;
   }>) => {
     if (typeof window === 'undefined') return;
@@ -210,6 +226,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientStocks: overrides?.ingredientStocks || ingredientStocks,
         ingredientLogs: overrides?.ingredientLogs || ingredientLogs,
         transactions: overrides?.transactions || transactions,
+        draftOrders: overrides?.draftOrders || draftOrders,
         activeOutletId: overrides?.activeOutletId || activeOutletId,
       };
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(stateToSave));
@@ -338,6 +355,26 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           return [...mappedTxs, ...unsyncedLocal];
         });
       }
+
+      // 9. Fetch Draft Orders (if table exists)
+      try {
+        const { data: sbDrafts, error: draftErr } = await client
+          .from('draft_orders')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (!draftErr && sbDrafts) {
+          const mappedDrafts: DraftOrder[] = sbDrafts.map((d: any) => ({
+            id: d.id,
+            outletId: d.outlet_id,
+            customerName: d.customer_name,
+            tableNumber: d.table_number,
+            items: d.items || [],
+            total: Number(d.total) || 0,
+            createdAt: d.created_at
+          }));
+          setDraftOrders(mappedDrafts);
+        }
+      } catch (e) {}
 
       setIsSupabaseConnected(true);
       if (showNotify) showToast('Database Supabase berhasil disinkronkan!', 'success');
@@ -556,7 +593,97 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     setCart(prev => prev.filter(i => i.productId !== productId));
   };
 
-  const clearCart = () => setCart([]);
+  const clearCart = () => {
+    setCart([]);
+    setActiveDraftId(null);
+    setCustomerName('');
+    setTableNumber('');
+  };
+
+  // Draft Orders Mutators
+  const handleSaveDraftOrder = async (nameArg?: string, tableArg?: string): Promise<boolean> => {
+    if (cart.length === 0) {
+      showToast('Keranjang masih kosong!', 'warning');
+      return false;
+    }
+
+    const finalCustomer = (nameArg ?? customerName).trim();
+    const finalTable = (tableArg ?? tableNumber).trim();
+
+    if (!finalCustomer || !finalTable) {
+      showToast('Isi Nama Pelanggan dan Nomor Meja terlebih dahulu!', 'warning');
+      return false;
+    }
+
+    const posOutletId = activeOutletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : activeOutletId;
+    const draftId = activeDraftId || `DRF-${Date.now()}`;
+    const draftCreatedAt = new Date().toISOString();
+
+    const draftObj: DraftOrder = {
+      id: draftId,
+      outletId: posOutletId,
+      customerName: finalCustomer,
+      tableNumber: finalTable,
+      items: cart,
+      total: cartTotal,
+      createdAt: draftCreatedAt
+    };
+
+    const existingIdx = draftOrders.findIndex(d => d.id === draftId);
+    const updatedDrafts = existingIdx >= 0
+      ? draftOrders.map(d => (d.id === draftId ? draftObj : d))
+      : [draftObj, ...draftOrders];
+
+    setDraftOrders(updatedDrafts);
+    clearCart();
+    saveStateLocally({ draftOrders: updatedDrafts });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('draft_orders').upsert({
+          id: draftObj.id,
+          outlet_id: draftObj.outletId,
+          customer_name: draftObj.customerName,
+          table_number: draftObj.tableNumber,
+          items: draftObj.items,
+          total: draftObj.total,
+          created_at: draftObj.createdAt
+        });
+      } catch (e) {}
+    }
+
+    showToast(`Draft "${finalCustomer}" (Meja ${finalTable}) disimpan!`, 'success');
+    return true;
+  };
+
+  const handleLoadDraftOrder = (draftId: string) => {
+    const found = draftOrders.find(d => d.id === draftId);
+    if (!found) return;
+    setCart(found.items || []);
+    setCustomerName(found.customerName || '');
+    setTableNumber(found.tableNumber || '');
+    setActiveDraftId(found.id);
+    showToast(`Draft "${found.customerName}" (Meja ${found.tableNumber}) masuk ke Keranjang Pesanan!`, 'info');
+  };
+
+  const handleDeleteDraftOrder = async (draftId: string) => {
+    const updatedDrafts = draftOrders.filter(d => d.id !== draftId);
+    setDraftOrders(updatedDrafts);
+    if (activeDraftId === draftId) {
+      setActiveDraftId(null);
+    }
+    saveStateLocally({ draftOrders: updatedDrafts });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('draft_orders').delete().eq('id', draftId);
+      } catch (e) {}
+    }
+
+    showToast('Draft pesanan dihapus.', 'info');
+  };
 
   // Calculate BOM Ingredients Requirement
   const calculateBOMRequirement = (itemsToBuy: CartItem[]) => {
@@ -727,17 +854,30 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const newTx: Transaction = {
       ...payload,
       id: txId,
+      customerName: customerName.trim() || undefined,
+      tableNumber: tableNumber.trim() || undefined,
       timestamp: txTimestamp || new Date().toISOString()
     };
     const updatedTxs = [newTx, ...transactions];
     setTransactions(updatedTxs);
 
-    setCart([]);
+    let updatedDrafts = draftOrders;
+    if (activeDraftId) {
+      updatedDrafts = draftOrders.filter(d => d.id !== activeDraftId);
+      setDraftOrders(updatedDrafts);
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('draft_orders').delete().eq('id', activeDraftId).then(() => {});
+      }
+    }
+
+    clearCart();
     setActiveReceiptTx(newTx);
     saveStateLocally({
       stocks: newStocks,
       ingredientStocks: newIStocks,
-      transactions: updatedTxs
+      transactions: updatedTxs,
+      draftOrders: updatedDrafts
     });
     return newTx;
   };
@@ -1112,6 +1252,15 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientStocks,
         ingredientLogs,
         transactions,
+        draftOrders,
+        activeDraftId,
+        customerName,
+        setCustomerName,
+        tableNumber,
+        setTableNumber,
+        handleSaveDraftOrder,
+        handleLoadDraftOrder,
+        handleDeleteDraftOrder,
         cart,
         addToCart,
         updateCartQty,

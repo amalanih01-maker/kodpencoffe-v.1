@@ -19,16 +19,16 @@ export default function Header() {
   const isSuperadmin = currentUser?.role === 'SUPERADMIN';
 
   return (
-    <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30 shadow-2xs">
+    <header className="bg-[#0B0C0E] border-b border-[#D4AF37]/20 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30">
       <div className="flex items-center gap-3">
         {isSuperadmin ? (
           <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-indigo-600" />
-            <span className="text-xs font-semibold text-slate-500">Pilih Outlet:</span>
+            <Store className="w-4 h-4 text-[#D4AF37]" />
+            <span className="text-xs font-semibold text-zinc-400">Pilih Outlet:</span>
             <select
               value={activeOutletId}
               onChange={(e) => setActiveOutletId(e.target.value)}
-              className="text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200/80 border-none rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-indigo-500 transition cursor-pointer"
+              className="text-xs font-bold text-[#F3E5AB] bg-[#141519] hover:bg-[#1B1D24] border border-[#D4AF37]/30 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-[#D4AF37] transition cursor-pointer"
             >
               <option value="ALL">Semua Outlet ({outlets.length} Cabang)</option>
               {outlets.map(o => (
@@ -37,8 +37,8 @@ export default function Header() {
             </select>
           </div>
         ) : (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold">
-            <Store className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F3E5AB] text-xs font-bold">
+            <Store className="w-3.5 h-3.5 text-[#D4AF37]" />
             <span>{outlets.find(o => o.id === activeOutletId)?.name || 'Outlet Aktif'}</span>
           </div>
         )}
@@ -49,9 +49,9 @@ export default function Header() {
           type="button"
           onClick={() => syncFromSupabase(true)}
           disabled={isSyncing}
-          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-60"
+          className="px-3 py-1.5 rounded-xl bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/25 text-zinc-200 hover:text-[#F3E5AB] text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-60"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-indigo-600' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${isSyncing ? 'animate-spin' : ''}`} />
           <span>{isSyncing ? 'Sinkron...' : 'Sinkronisasi'}</span>
         </button>
 
@@ -60,11 +60,11 @@ export default function Header() {
           onClick={() => setIsSupabaseModalOpen(true)}
           className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
             isSupabaseConnected 
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800' 
-              : 'bg-amber-50 border-amber-200 text-amber-800'
+              ? 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#F3E5AB]' 
+              : 'bg-zinc-900 border-zinc-700 text-zinc-300'
           }`}
         >
-          <Database className="w-3.5 h-3.5" />
+          <Database className="w-3.5 h-3.5 text-[#D4AF37]" />
           <span>{isSupabaseConnected ? 'Supabase Online' : 'Konfigurasi DB'}</span>
         </button>
       </div>

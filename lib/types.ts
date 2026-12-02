@@ -56,6 +56,8 @@ export interface Transaction {
   cashier_id?: string;
   cashierName: string;
   cashier_name?: string;
+  customerName?: string;
+  tableNumber?: string;
   subtotal: number;
   tax: number;
   total: number;
@@ -65,6 +67,16 @@ export interface Transaction {
   items: CartItem[];
   timestamp?: string;
   created_at?: string;
+}
+
+export interface DraftOrder {
+  id: string;
+  outletId: string;
+  customerName: string;
+  tableNumber: string;
+  items: CartItem[];
+  total: number;
+  createdAt: string;
 }
 
 export interface IngredientLog {
