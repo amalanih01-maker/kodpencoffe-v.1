@@ -90,6 +90,7 @@ create table if not exists transactions (
 -- Pastikan kolom tambahan tersedia jika tabel dibuat dari versi lama
 alter table transactions add column if not exists paid numeric not null default 0;
 alter table transactions add column if not exists change numeric not null default 0;
+alter table transactions add column if not exists discount numeric not null default 0;
 alter table transactions add column if not exists items jsonb default '[]'::jsonb;
 alter table transactions add column if not exists customer_name text;
 alter table transactions add column if not exists table_number text;
@@ -176,6 +177,7 @@ declare
     v_customer_name text;
     v_table_number text;
     v_subtotal numeric;
+    v_discount numeric;
     v_tax numeric;
     v_total numeric;
     v_method text;
@@ -196,17 +198,19 @@ begin
     v_customer_name := nullif(trim(coalesce(payload->>'customerName', '')), '');
     v_table_number := nullif(trim(coalesce(payload->>'tableNumber', '')), '');
     v_subtotal := coalesce((payload->>'subtotal')::numeric, 0);
+    v_discount := coalesce((payload->>'discount')::numeric, 0);
     v_tax := coalesce((payload->>'tax')::numeric, 0);
     v_total := coalesce((payload->>'total')::numeric, 0);
     v_method := coalesce(payload->>'method', 'Tunai');
     v_paid := coalesce((payload->>'paid')::numeric, v_total);
     v_change := coalesce((payload->>'change')::numeric, 0);
 
-    insert into transactions (id, outlet_id, cashier_id, cashier_name, customer_name, table_number, subtotal, tax, total, method, paid, change, items, created_at)
-    values (v_tx_id, v_outlet_id, v_cashier_id, v_cashier_name, v_customer_name, v_table_number, v_subtotal, v_tax, v_total, v_method, v_paid, v_change, coalesce(payload->'items', '[]'::jsonb), now())
+    insert into transactions (id, outlet_id, cashier_id, cashier_name, customer_name, table_number, subtotal, discount, tax, total, method, paid, change, items, created_at)
+    values (v_tx_id, v_outlet_id, v_cashier_id, v_cashier_name, v_customer_name, v_table_number, v_subtotal, v_discount, v_tax, v_total, v_method, v_paid, v_change, coalesce(payload->'items', '[]'::jsonb), now())
     on conflict (id) do update set
         customer_name = coalesce(excluded.customer_name, transactions.customer_name),
-        table_number = coalesce(excluded.table_number, transactions.table_number);
+        table_number = coalesce(excluded.table_number, transactions.table_number),
+        discount = coalesce(excluded.discount, transactions.discount);
 
     if payload ? 'items' and jsonb_array_length(payload->'items') > 0 then
         for item in select * from jsonb_array_elements(payload->'items') loop

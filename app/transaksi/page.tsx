@@ -58,6 +58,7 @@ export default function TransaksiPage() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'Tunai' | 'QRIS'>('Tunai');
+  const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [cashReceived, setCashReceived] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState(false);
 
@@ -85,16 +86,30 @@ export default function TransaksiPage() {
   );
   const outletDrafts = draftOrders.filter(d => d.outletId === posOutletId);
 
+  const safeDiscount = Math.max(0, Math.min(cartTotal, Number(discountAmount) || 0));
+  const finalTotal = Math.max(0, cartTotal - safeDiscount);
+
   const handleOpenCheckout = () => {
     if (cart.length === 0) return;
+    setDiscountAmount(0);
     setCashReceived(cartTotal);
     setIsCheckoutOpen(true);
+  };
+
+  const handleDiscountChange = (val: number) => {
+    const clamped = Math.max(0, Math.min(cartTotal, val || 0));
+    const prevFinal = Math.max(0, cartTotal - safeDiscount);
+    const nextFinal = Math.max(0, cartTotal - clamped);
+    setDiscountAmount(clamped);
+    if (cashReceived === prevFinal) {
+      setCashReceived(nextFinal);
+    }
   };
 
   const handleExecuteCheckout = async () => {
     setIsProcessing(true);
     try {
-      const res = await handleProcessCheckout(paymentMethod, cashReceived);
+      const res = await handleProcessCheckout(paymentMethod, cashReceived, safeDiscount);
       if (res) {
         setIsCheckoutOpen(false);
       }
@@ -103,7 +118,7 @@ export default function TransaksiPage() {
     }
   };
 
-  const change = Math.max(0, cashReceived - cartTotal);
+  const change = Math.max(0, cashReceived - finalTotal);
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col animate-in fade-in duration-200">
@@ -403,7 +418,12 @@ export default function TransaksiPage() {
                 <h3 className="font-bold text-zinc-900 text-base">Pembayaran Kasir</h3>
                 <p className="text-xs text-zinc-500">
                   Total Tagihan:{' '}
-                  <strong className="text-zinc-900">{formatRupiah(cartTotal)}</strong>
+                  <strong className="text-emerald-700">{formatRupiah(finalTotal)}</strong>
+                  {safeDiscount > 0 && (
+                    <span className="ml-1 text-[11px] line-through text-zinc-400">
+                      {formatRupiah(cartTotal)}
+                    </span>
+                  )}
                   {customerName && ` • ${customerName}`}
                   {tableNumber && ` (Meja ${tableNumber})`}
                 </p>
@@ -442,6 +462,32 @@ export default function TransaksiPage() {
               })}
             </div>
 
+            {/* Input Potongan Harga Manual */}
+            <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-500 font-medium">Subtotal Pesanan:</span>
+                <span className="font-semibold text-zinc-800">{formatRupiah(cartTotal)}</span>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                  Potongan Harga / Diskon (Rp):
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={cartTotal}
+                  value={discountAmount || ''}
+                  onChange={(e) => handleDiscountChange(Number(e.target.value) || 0)}
+                  placeholder="0 (Masukkan nominal potongan)"
+                  className="w-full px-3.5 py-2 text-xs font-bold rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-zinc-200 text-xs font-bold">
+                <span className="text-zinc-800">Total Setelah Potongan:</span>
+                <span className="text-emerald-700 text-sm font-black">{formatRupiah(finalTotal)}</span>
+              </div>
+            </div>
+
             {paymentMethod === 'Tunai' && (
               <div className="space-y-3 bg-zinc-50 p-4 rounded-xl border border-zinc-200">
                 <label className="block text-xs font-semibold text-zinc-800">
@@ -455,14 +501,14 @@ export default function TransaksiPage() {
                 />
 
                 <div className="flex flex-wrap gap-1.5">
-                  {[cartTotal, 20000, 50000, 100000].map((amt, idx) => (
+                  {[finalTotal, 20000, 50000, 100000].map((amt, idx) => (
                     <button
                       key={idx}
                       type="button"
                       onClick={() => setCashReceived(amt)}
                       className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 font-semibold text-[11px] hover:bg-emerald-600 hover:text-white transition"
                     >
-                      {amt === cartTotal ? 'Uang Pas' : formatRupiah(amt)}
+                      {idx === 0 ? 'Uang Pas' : formatRupiah(amt)}
                     </button>
                   ))}
                 </div>
@@ -487,7 +533,7 @@ export default function TransaksiPage() {
               <button
                 type="button"
                 disabled={
-                  isProcessing || (paymentMethod === 'Tunai' && cashReceived < cartTotal)
+                  isProcessing || (paymentMethod === 'Tunai' && cashReceived < finalTotal)
                 }
                 onClick={handleExecuteCheckout}
                 className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50"

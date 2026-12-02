@@ -44,6 +44,7 @@ export interface Ingredient {
 export interface CartItem {
   productId: string;
   name: string;
+  category?: string;
   price: number;
   qty: number;
 }
@@ -59,6 +60,7 @@ export interface Transaction {
   customerName?: string;
   tableNumber?: string;
   subtotal: number;
+  discount?: number;
   tax: number;
   total: number;
   method: string;

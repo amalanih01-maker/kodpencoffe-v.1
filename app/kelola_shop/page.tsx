@@ -11,17 +11,10 @@ import {
   Pencil,
   ShoppingBag,
   Image as ImageIcon,
+  Tags,
 } from 'lucide-react';
 import { useKodpen, formatDateTime, formatRupiah } from '@/lib/KodpenContext';
 import { compressImageFile } from '@/lib/imageUtils';
-
-const DEFAULT_CATEGORIES = [
-  'Kopi',
-  'Susu & Dairy',
-  'Pemanis & Sirup',
-  'Bubuk & Perasa',
-  'Kemasan',
-];
 
 const formatNumberID = (num: number): string => {
   return new Intl.NumberFormat('id-ID').format(num || 0);
@@ -32,6 +25,9 @@ export default function KelolaShopPage() {
     ingredients,
     ingredientStocks,
     ingredientLogs,
+    ingredientCategories,
+    handleAddIngredientCategory,
+    handleDeleteIngredientCategory,
     outlets,
     currentUser,
     activeOutletId,
@@ -45,6 +41,8 @@ export default function KelolaShopPage() {
 
   const [categoryFilter, setCategoryFilter] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isCatModalOpen, setIsCatModalOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
 
   // Modal Tambah Stok (+) / Koreksi (tanpa harga & upload foto sesuai Gambar 1)
   const [ingStockModal, setIngStockModal] = useState<{
@@ -116,7 +114,7 @@ export default function KelolaShopPage() {
 
   const allCategories = Array.from(
     new Set([
-      ...DEFAULT_CATEGORIES,
+      ...ingredientCategories,
       ...ingredients.map(i => i.category).filter(Boolean),
     ])
   );
@@ -304,6 +302,15 @@ export default function KelolaShopPage() {
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => setIsCatModalOpen(true)}
+              className="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-200 text-zinc-700 hover:text-emerald-700 text-xs font-semibold transition flex items-center gap-1.5 shrink-0"
+            >
+              <Tags className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Tambah Kategori</span>
+            </button>
 
             <div className="relative flex-1 sm:w-48">
               <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -765,11 +772,11 @@ export default function KelolaShopPage() {
                     }
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900"
                   >
-                    <option value="Kopi">Kopi</option>
-                    <option value="Susu & Dairy">Susu & Dairy</option>
-                    <option value="Pemanis & Sirup">Pemanis & Sirup</option>
-                    <option value="Bubuk & Perasa">Bubuk & Perasa</option>
-                    <option value="Kemasan">Kemasan</option>
+                    {allCategories.map(cat => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1023,11 +1030,11 @@ export default function KelolaShopPage() {
                     }
                     className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900"
                   >
-                    <option value="Kopi">Kopi</option>
-                    <option value="Susu & Dairy">Susu & Dairy</option>
-                    <option value="Pemanis & Sirup">Pemanis & Sirup</option>
-                    <option value="Bubuk & Perasa">Bubuk & Perasa</option>
-                    <option value="Kemasan">Kemasan</option>
+                    {allCategories.map(cat => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1117,6 +1124,95 @@ export default function KelolaShopPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL TAMBAH & KELOLA KATEGORI BAHAN */}
+      {isCatModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-zinc-200">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+              <div>
+                <h3 className="font-bold text-zinc-900 text-base">
+                  Tambah & Kelola Kategori Bahan
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Tambahkan kategori baru atau hapus kategori yang tidak dipakai
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCatModalOpen(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newCategoryName.trim()) return;
+                handleAddIngredientCategory(newCategoryName);
+                setNewCategoryName('');
+              }}
+              className="mt-4 flex gap-2"
+            >
+              <input
+                type="text"
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="Nama kategori baru (mis. Topping)..."
+                className="flex-1 text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+              >
+                <Plus className="w-4 h-4" /> Tambah
+              </button>
+            </form>
+
+            <div className="mt-4 space-y-2 max-h-60 overflow-y-auto pr-1">
+              {ingredientCategories.length === 0 ? (
+                <p className="text-xs text-zinc-400 text-center py-6">
+                  Belum ada kategori bahan.
+                </p>
+              ) : (
+                ingredientCategories.map(cat => (
+                  <div
+                    key={cat}
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-zinc-50 border border-zinc-200"
+                  >
+                    <span className="text-xs font-semibold text-zinc-800">
+                      {cat}
+                    </span>
+                    <button
+                      type="button"
+                      title={`Hapus kategori ${cat}`}
+                      onClick={() => {
+                        handleDeleteIngredientCategory(cat);
+                        if (categoryFilter === cat) setCategoryFilter('Semua');
+                      }}
+                      className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-zinc-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsCatModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                Selesai
+              </button>
+            </div>
           </div>
         </div>
       )}

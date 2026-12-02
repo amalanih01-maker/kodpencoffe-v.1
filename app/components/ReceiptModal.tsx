@@ -15,6 +15,8 @@ import {
 import { useKodpen, formatRupiah, formatDateTime } from '@/lib/KodpenContext';
 import {
   PaperWidth,
+  AddOnsTarget,
+  partitionReceiptItems,
   getSavedPaperWidth,
   savePaperWidth,
   getSavedBaudRate,
@@ -31,10 +33,11 @@ import {
 } from '@/lib/thermalPrinter';
 
 export default function ReceiptModal() {
-  const { activeReceiptTx, setActiveReceiptTx, outlets, showToast } = useKodpen();
+  const { activeReceiptTx, setActiveReceiptTx, outlets, products, showToast } = useKodpen();
 
   const [paperWidth, setPaperWidth] = useState<PaperWidth>('58mm');
   const [baudRate, setBaudRate] = useState<number>(9600);
+  const [addOnsTarget, setAddOnsTarget] = useState<AddOnsTarget>('auto');
   const [connected, setConnected] = useState<{
     bluetooth: string | null;
     usb: string | null;
@@ -47,6 +50,7 @@ export default function ReceiptModal() {
     setPaperWidth(getSavedPaperWidth());
     setBaudRate(getSavedBaudRate());
     setConnected(getConnectedPrinterNames());
+    setAddOnsTarget('auto');
     setPrinterError(null);
   }, [activeReceiptTx]);
 
@@ -58,6 +62,17 @@ export default function ReceiptModal() {
   const customerName = activeReceiptTx.customerName || (activeReceiptTx as any).customer_name;
   const tableNumber = activeReceiptTx.tableNumber || (activeReceiptTx as any).table_number;
   const cashierName = activeReceiptTx.cashierName || (activeReceiptTx as any).cashier_name;
+  const discountVal = Number(activeReceiptTx.discount) || 0;
+
+  const {
+    customerItems,
+    baristaItems,
+    dapurItems,
+    addOnItems,
+    totalTickets,
+  } = partitionReceiptItems(activeReceiptTx, products, addOnsTarget);
+
+  const printOptions = { products, addOnsTarget };
 
   const refreshConnected = () => {
     setConnected(getConnectedPrinterNames());
@@ -75,7 +90,7 @@ export default function ReceiptModal() {
 
   const handleBrowserPrint = () => {
     setPrinterError(null);
-    printReceiptViaBrowser(activeReceiptTx, outlet, paperWidth);
+    printReceiptViaBrowser(activeReceiptTx, outlet, paperWidth, printOptions);
   };
 
   const handleBluetoothPrint = async (forceReconnect = false) => {
@@ -85,7 +100,7 @@ export default function ReceiptModal() {
       if (forceReconnect) {
         await connectBluetoothPrinter(true);
       }
-      const name = await printViaBluetooth(activeReceiptTx, outlet, paperWidth);
+      const name = await printViaBluetooth(activeReceiptTx, outlet, paperWidth, printOptions);
       refreshConnected();
       showToast(`Struk dicetak ke ${name}`);
     } catch (err: any) {
@@ -104,7 +119,7 @@ export default function ReceiptModal() {
       if (forceReconnect) {
         await connectUsbPrinter(true);
       }
-      const name = await printViaUsb(activeReceiptTx, outlet, paperWidth);
+      const name = await printViaUsb(activeReceiptTx, outlet, paperWidth, printOptions);
       refreshConnected();
       showToast(`Struk dicetak ke ${name}`);
     } catch (err: any) {
@@ -123,7 +138,13 @@ export default function ReceiptModal() {
       if (forceReconnect) {
         await connectSerialPrinter(baudRate, true);
       }
-      const name = await printViaSerial(activeReceiptTx, outlet, paperWidth, baudRate);
+      const name = await printViaSerial(
+        activeReceiptTx,
+        outlet,
+        paperWidth,
+        baudRate,
+        printOptions
+      );
       refreshConnected();
       showToast(`Struk dicetak ke ${name}`);
     } catch (err: any) {
@@ -138,11 +159,13 @@ export default function ReceiptModal() {
   const handleRawBTPrint = () => {
     setPrinterError(null);
     try {
-      printViaRawBT(activeReceiptTx, outlet, paperWidth);
+      printViaRawBT(activeReceiptTx, outlet, paperWidth, printOptions);
     } catch (err: any) {
       setPrinterError(err?.message || 'Gagal membuka RawBT.');
     }
   };
+
+  let ticketSeq = 1;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/45 backdrop-blur-xs animate-in fade-in overflow-y-auto">
@@ -150,7 +173,7 @@ export default function ReceiptModal() {
         <div className="flex items-center justify-between pb-3 border-b border-zinc-100 no-print">
           <div className="flex items-center gap-2 text-zinc-900 font-bold text-sm">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Transaksi Berhasil (3 Salinan Struk)</span>
+            <span>Transaksi Berhasil ({totalTickets} Salinan Struk)</span>
           </div>
           <button
             onClick={() => setActiveReceiptTx(null)}
@@ -160,7 +183,37 @@ export default function ReceiptModal() {
           </button>
         </div>
 
-        {/* Printable Receipt Paper — 3 Baris / Salinan: Customer, Barista, Dapur */}
+        {/* Flexible Add Ons Routing Selector (muncul otomatis jika ada item Add Ons) */}
+        {addOnItems.length > 0 && (
+          <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5 no-print">
+            <p className="text-[11px] font-bold text-emerald-800">
+              Tujuan Struk Add Ons (Fleksibel):
+            </p>
+            <div className="grid grid-cols-4 gap-1">
+              {[
+                { id: 'auto', label: 'Otomatis' },
+                { id: 'barista', label: 'Barista' },
+                { id: 'dapur', label: 'Dapur' },
+                { id: 'both', label: 'Keduanya' },
+              ].map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAddOnsTarget(opt.id as AddOnsTarget)}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-bold transition ${
+                    addOnsTarget === opt.id
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'bg-white text-zinc-700 border border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Printable Receipt Paper */}
         <div
           id="receipt-paper"
           className="mt-4 p-4 bg-zinc-50 border border-dashed border-zinc-300 rounded-xl font-mono text-xs text-zinc-900 space-y-5"
@@ -169,7 +222,7 @@ export default function ReceiptModal() {
           <div className="space-y-2.5">
             <div className="text-center space-y-0.5">
               <span className="inline-block px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold tracking-wider">
-                1/3 • STRUK CUSTOMER
+                1/{totalTickets} • STRUK CUSTOMER
               </span>
               <h4 className="font-extrabold text-sm tracking-wider uppercase text-zinc-900 pt-1">
                 KODPEN COFFEE
@@ -214,7 +267,7 @@ export default function ReceiptModal() {
             </div>
 
             <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1.5 text-[11px]">
-              {activeReceiptTx.items?.map((it: any, idx: number) => (
+              {customerItems.map((it: any, idx: number) => (
                 <div key={idx} className="space-y-0.5">
                   <div className="flex justify-between font-bold">
                     <span>{it.name || it.product_name}</span>
@@ -232,6 +285,12 @@ export default function ReceiptModal() {
                 <span className="text-zinc-500">Subtotal:</span>
                 <span>{formatRupiah(activeReceiptTx.subtotal)}</span>
               </div>
+              {discountVal > 0 && (
+                <div className="flex justify-between text-rose-600 font-semibold">
+                  <span>Potongan:</span>
+                  <span>-{formatRupiah(discountVal)}</span>
+                </div>
+              )}
               <div className="flex justify-between font-bold text-xs pt-1 border-t border-zinc-300">
                 <span>TOTAL:</span>
                 <span>{formatRupiah(activeReceiptTx.total)}</span>
@@ -251,81 +310,85 @@ export default function ReceiptModal() {
             </div>
           </div>
 
-          {/* 2. STRUK BARISTA */}
-          <div className="border-t-2 border-dashed border-zinc-300 pt-4 space-y-2">
-            <div className="text-center">
-              <span className="inline-block px-2 py-0.5 rounded bg-zinc-200 text-zinc-900 text-[10px] font-bold tracking-wider">
-                2/3 • STRUK BARISTA
-              </span>
-              <p className="text-[11px] font-bold text-zinc-800 mt-1">
-                {outlet?.name || 'Cabang POS'}
-              </p>
-            </div>
-            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-0.5 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-zinc-500">No. Struk:</span>
-                <span className="font-bold">{activeReceiptTx.id}</span>
+          {/* 2. STRUK BARISTA (hanya muncul jika ada Kopi / Non-Kopi / Add Ons ke Barista) */}
+          {baristaItems.length > 0 && (
+            <div className="border-t-2 border-dashed border-zinc-300 pt-4 space-y-2">
+              <div className="text-center">
+                <span className="inline-block px-2 py-0.5 rounded bg-zinc-200 text-zinc-900 text-[10px] font-bold tracking-wider">
+                  {++ticketSeq}/{totalTickets} • STRUK BARISTA
+                </span>
+                <p className="text-[11px] font-bold text-zinc-800 mt-1">
+                  {outlet?.name || 'Cabang POS'}
+                </p>
               </div>
-              {customerName && (
+              <div className="border-t border-dashed border-zinc-300 pt-2 space-y-0.5 text-[11px]">
                 <div className="flex justify-between">
-                  <span className="text-zinc-500">Pelanggan:</span>
-                  <span className="font-bold">{customerName}</span>
+                  <span className="text-zinc-500">No. Struk:</span>
+                  <span className="font-bold">{activeReceiptTx.id}</span>
                 </div>
-              )}
-              {tableNumber && (
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">No. Meja:</span>
-                  <span className="font-bold">{tableNumber}</span>
-                </div>
-              )}
+                {customerName && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Pelanggan:</span>
+                    <span className="font-bold">{customerName}</span>
+                  </div>
+                )}
+                {tableNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">No. Meja:</span>
+                    <span className="font-bold">{tableNumber}</span>
+                  </div>
+                )}
+              </div>
+              <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
+                {baristaItems.map((it: any, idx: number) => (
+                  <div key={idx} className="flex justify-between font-bold">
+                    <span>{it.name || it.product_name}</span>
+                    <span>{it.qty}x</span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
-              {activeReceiptTx.items?.map((it: any, idx: number) => (
-                <div key={idx} className="flex justify-between font-bold">
-                  <span>{it.name || it.product_name}</span>
-                  <span>{it.qty}x</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          )}
 
-          {/* 3. STRUK DAPUR */}
-          <div className="border-t-2 border-dashed border-zinc-300 pt-4 space-y-2">
-            <div className="text-center">
-              <span className="inline-block px-2 py-0.5 rounded bg-zinc-200 text-zinc-900 text-[10px] font-bold tracking-wider">
-                3/3 • STRUK DAPUR
-              </span>
-              <p className="text-[11px] font-bold text-zinc-800 mt-1">
-                {outlet?.name || 'Cabang POS'}
-              </p>
-            </div>
-            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-0.5 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-zinc-500">No. Struk:</span>
-                <span className="font-bold">{activeReceiptTx.id}</span>
+          {/* 3. STRUK DAPUR (hanya muncul jika ada Makanan & Snack / Add Ons ke Dapur) */}
+          {dapurItems.length > 0 && (
+            <div className="border-t-2 border-dashed border-zinc-300 pt-4 space-y-2">
+              <div className="text-center">
+                <span className="inline-block px-2 py-0.5 rounded bg-zinc-200 text-zinc-900 text-[10px] font-bold tracking-wider">
+                  {++ticketSeq}/{totalTickets} • STRUK DAPUR
+                </span>
+                <p className="text-[11px] font-bold text-zinc-800 mt-1">
+                  {outlet?.name || 'Cabang POS'}
+                </p>
               </div>
-              {customerName && (
+              <div className="border-t border-dashed border-zinc-300 pt-2 space-y-0.5 text-[11px]">
                 <div className="flex justify-between">
-                  <span className="text-zinc-500">Pelanggan:</span>
-                  <span className="font-bold">{customerName}</span>
+                  <span className="text-zinc-500">No. Struk:</span>
+                  <span className="font-bold">{activeReceiptTx.id}</span>
                 </div>
-              )}
-              {tableNumber && (
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">No. Meja:</span>
-                  <span className="font-bold">{tableNumber}</span>
-                </div>
-              )}
+                {customerName && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Pelanggan:</span>
+                    <span className="font-bold">{customerName}</span>
+                  </div>
+                )}
+                {tableNumber && (
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">No. Meja:</span>
+                    <span className="font-bold">{tableNumber}</span>
+                  </div>
+                )}
+              </div>
+              <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
+                {dapurItems.map((it: any, idx: number) => (
+                  <div key={idx} className="flex justify-between font-bold">
+                    <span>{it.name || it.product_name}</span>
+                    <span>{it.qty}x</span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="border-t border-dashed border-zinc-300 pt-2 space-y-1 text-[11px]">
-              {activeReceiptTx.items?.map((it: any, idx: number) => (
-                <div key={idx} className="flex justify-between font-bold">
-                  <span>{it.name || it.product_name}</span>
-                  <span>{it.qty}x</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Pengaturan & Koneksi Printer Thermal Langsung */}
@@ -353,15 +416,14 @@ export default function ReceiptModal() {
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            {/* Bluetooth BLE */}
             <div className="flex gap-1">
               <button
                 type="button"
                 disabled={printingTarget !== null}
                 onClick={() => handleBluetoothPrint(false)}
-                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-300 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                <Bluetooth className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
+                <Bluetooth className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span className="truncate">
                   {printingTarget === 'bluetooth'
                     ? 'Mencetak...'
@@ -382,15 +444,14 @@ export default function ReceiptModal() {
               )}
             </div>
 
-            {/* USB Direct */}
             <div className="flex gap-1">
               <button
                 type="button"
                 disabled={printingTarget !== null}
                 onClick={() => handleUsbPrint(false)}
-                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-300 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                <Usb className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
+                <Usb className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span className="truncate">
                   {printingTarget === 'usb'
                     ? 'Mencetak...'
@@ -411,15 +472,14 @@ export default function ReceiptModal() {
               )}
             </div>
 
-            {/* Serial / COM Port */}
             <div className="flex gap-1">
               <button
                 type="button"
                 disabled={printingTarget !== null}
                 onClick={() => handleSerialPrint(false)}
-                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                className="flex-1 py-2 px-2.5 rounded-lg bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-300 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
-                <Cable className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
+                <Cable className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 <span className="truncate">
                   {printingTarget === 'serial'
                     ? 'Mencetak...'
@@ -439,13 +499,12 @@ export default function ReceiptModal() {
               </select>
             </div>
 
-            {/* RawBT Android */}
             <button
               type="button"
               onClick={handleRawBTPrint}
-              className="py-2 px-2.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5"
+              className="py-2 px-2.5 rounded-lg bg-white hover:bg-emerald-50 border border-zinc-200 hover:border-emerald-300 text-zinc-800 text-[11px] font-semibold transition flex items-center justify-center gap-1.5"
             >
-              <Smartphone className="w-3.5 h-3.5 text-zinc-700 shrink-0" />
+              <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>RawBT (Android)</span>
             </button>
           </div>

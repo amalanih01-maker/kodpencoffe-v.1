@@ -1,8 +1,75 @@
-import { Transaction, Outlet } from './types';
+import { Transaction, Outlet, Product } from './types';
 import { formatRupiah, formatDateTime } from './KodpenContext';
 
 export type PaperWidth = '58mm' | '80mm';
 export type ThermalTransport = 'bluetooth' | 'usb' | 'serial';
+export type AddOnsTarget = 'auto' | 'barista' | 'dapur' | 'both';
+
+export interface ReceiptPrintOptions {
+  products?: Product[];
+  addOnsTarget?: AddOnsTarget;
+}
+
+export function partitionReceiptItems(
+  tx: Transaction,
+  products: Product[] = [],
+  addOnsTarget: AddOnsTarget = 'auto'
+) {
+  const items = (tx.items || []) as any[];
+  const baristaCore: any[] = [];
+  const dapurCore: any[] = [];
+  const addOns: any[] = [];
+
+  for (const it of items) {
+    const matchedProd = products.find(
+      p => p.id === it.productId || p.name?.toLowerCase() === (it.name || it.product_name || '').toLowerCase()
+    );
+    const cat = String(it.category || matchedProd?.category || '').toLowerCase().trim();
+
+    if (cat.includes('add')) {
+      addOns.push(it);
+    } else if (cat.includes('makanan') || cat.includes('snack')) {
+      dapurCore.push(it);
+    } else {
+      baristaCore.push(it);
+    }
+  }
+
+  let resolvedTarget: 'barista' | 'dapur' | 'both';
+  if (addOnsTarget === 'auto') {
+    if (baristaCore.length > 0 && dapurCore.length === 0) {
+      resolvedTarget = 'barista';
+    } else if (dapurCore.length > 0 && baristaCore.length === 0) {
+      resolvedTarget = 'dapur';
+    } else {
+      resolvedTarget = 'both';
+    }
+  } else {
+    resolvedTarget = addOnsTarget;
+  }
+
+  const baristaItems = [
+    ...baristaCore,
+    ...(resolvedTarget === 'barista' || resolvedTarget === 'both' ? addOns : []),
+  ];
+  const dapurItems = [
+    ...dapurCore,
+    ...(resolvedTarget === 'dapur' || resolvedTarget === 'both' ? addOns : []),
+  ];
+
+  const totalTickets = 1 + (baristaItems.length > 0 ? 1 : 0) + (dapurItems.length > 0 ? 1 : 0);
+
+  return {
+    customerItems: items,
+    baristaItems,
+    dapurItems,
+    addOnItems: addOns,
+    hasBaristaCore: baristaCore.length > 0,
+    hasDapurCore: dapurCore.length > 0,
+    resolvedTarget,
+    totalTickets,
+  };
+}
 
 const STORAGE_WIDTH_KEY = 'kodpen_printer_width';
 const STORAGE_BAUD_KEY = 'kodpen_printer_baud';
@@ -124,7 +191,8 @@ function wrapText(text: string, maxCols: number): string[] {
 export function buildEscPosReceipt(
   tx: Transaction,
   outlet: Outlet | undefined,
-  width: PaperWidth = '58mm'
+  width: PaperWidth = '58mm',
+  options?: ReceiptPrintOptions
 ): Uint8Array {
   const cols = width === '80mm' ? 48 : 32;
   const dash = '-'.repeat(cols);
@@ -155,12 +223,20 @@ export function buildEscPosReceipt(
   const custName = sanitizeAscii(tx.customerName || (tx as any).customer_name || '');
   const tblNum = sanitizeAscii(tx.tableNumber || (tx as any).table_number || '');
   const cashier = sanitizeAscii(tx.cashierName || (tx as any).cashier_name || 'Kasir');
-  const items = (tx.items || []) as any[];
+  const discountVal = Number(tx.discount) || 0;
+  const {
+    customerItems,
+    baristaItems,
+    dapurItems,
+    totalTickets,
+  } = partitionReceiptItems(tx, options?.products || [], options?.addOnsTarget || 'auto');
+
+  let ticketSeq = 1;
 
   // === BAGIAN 1: CUSTOMER ===
   alignCenter();
   boldOn();
-  pushLine('[1/3] STRUK CUSTOMER');
+  pushLine(`[${ticketSeq}/${totalTickets}] STRUK CUSTOMER`);
   sizeHeader();
   pushLine('KODPEN COFFEE');
   sizeNormal();
@@ -185,7 +261,7 @@ export function buildEscPosReceipt(
   pushLine(padTwoCols('Metode:', tx.method || 'Tunai', cols));
   pushLine(dash);
 
-  for (const it of items) {
+  for (const it of customerItems) {
     const itemName = sanitizeAscii(it.name || it.product_name || 'Item');
     const qty = Number(it.qty || 1);
     const price = Number(it.price || 0);
@@ -197,6 +273,9 @@ export function buildEscPosReceipt(
   pushLine(dash);
 
   pushLine(padTwoCols('Subtotal:', formatRupiah(tx.subtotal || 0), cols));
+  if (discountVal > 0) {
+    pushLine(padTwoCols('Potongan:', `-${formatRupiah(discountVal)}`, cols));
+  }
   boldOn();
   pushLine(padTwoCols('TOTAL:', formatRupiah(tx.total || 0), cols));
   boldOff();
@@ -209,7 +288,7 @@ export function buildEscPosReceipt(
   pushLine('Semoga harimu menyenangkan');
   pushLine('');
 
-  const printTicketCopy = (label: string) => {
+  const printTicketCopy = (label: string, copyItems: any[]) => {
     alignCenter();
     pushLine('- - - - - POTONG DISINI - - - - -'.slice(0, cols));
     pushLine('');
@@ -226,7 +305,7 @@ export function buildEscPosReceipt(
     if (custName) pushLine(padTwoCols('Pelanggan:', custName, cols));
     if (tblNum) pushLine(padTwoCols('No. Meja:', tblNum, cols));
     pushLine(dash);
-    for (const it of items) {
+    for (const it of copyItems) {
       const itemName = sanitizeAscii(it.name || it.product_name || 'Item');
       const qty = Number(it.qty || 1);
       boldOn();
@@ -237,11 +316,17 @@ export function buildEscPosReceipt(
     pushLine('');
   };
 
-  // === BAGIAN 2: BARISTA ===
-  printTicketCopy('[2/3] BARISTA');
+  // === BAGIAN BARISTA (jika ada menu Barista / Add Ons ke Barista) ===
+  if (baristaItems.length > 0) {
+    ticketSeq += 1;
+    printTicketCopy(`[${ticketSeq}/${totalTickets}] BARISTA`, baristaItems);
+  }
 
-  // === BAGIAN 3: DAPUR ===
-  printTicketCopy('[3/3] DAPUR');
+  // === BAGIAN DAPUR (jika ada menu Makanan & Snack / Add Ons ke Dapur) ===
+  if (dapurItems.length > 0) {
+    ticketSeq += 1;
+    printTicketCopy(`[${ticketSeq}/${totalTickets}] DAPUR`, dapurItems);
+  }
 
   pushLine('');
   pushLine('');
@@ -316,7 +401,8 @@ export async function connectBluetoothPrinter(forceNew = false): Promise<string>
 export async function printViaBluetooth(
   tx: Transaction,
   outlet: Outlet | undefined,
-  width: PaperWidth
+  width: PaperWidth,
+  options?: ReceiptPrintOptions
 ): Promise<string> {
   if (!cachedBle?.device) {
     await connectBluetoothPrinter(false);
@@ -328,7 +414,7 @@ export async function printViaBluetooth(
     throw new Error('Printer Bluetooth belum terhubung.');
   }
 
-  const bytes = buildEscPosReceipt(tx, outlet, width);
+  const bytes = buildEscPosReceipt(tx, outlet, width, options);
   await writeBleBytes(cachedBle.characteristic, bytes);
   return cachedBle.name;
 }
@@ -404,7 +490,8 @@ export async function connectUsbPrinter(forceNew = false): Promise<string> {
 export async function printViaUsb(
   tx: Transaction,
   outlet: Outlet | undefined,
-  width: PaperWidth
+  width: PaperWidth,
+  options?: ReceiptPrintOptions
 ): Promise<string> {
   if (!cachedUsb?.device?.opened) {
     await connectUsbPrinter(false);
@@ -413,7 +500,7 @@ export async function printViaUsb(
     throw new Error('Printer USB belum terhubung.');
   }
 
-  const bytes = buildEscPosReceipt(tx, outlet, width);
+  const bytes = buildEscPosReceipt(tx, outlet, width, options);
   await cachedUsb.device.transferOut(cachedUsb.endpointNumber, bytes);
   return cachedUsb.name;
 }
@@ -454,7 +541,8 @@ export async function printViaSerial(
   tx: Transaction,
   outlet: Outlet | undefined,
   width: PaperWidth,
-  baudRate: number
+  baudRate: number,
+  options?: ReceiptPrintOptions
 ): Promise<string> {
   if (!cachedSerial?.port?.writable) {
     await connectSerialPrinter(baudRate, false);
@@ -463,7 +551,7 @@ export async function printViaSerial(
     throw new Error('Port Serial / COM tidak siap ditulis.');
   }
 
-  const bytes = buildEscPosReceipt(tx, outlet, width);
+  const bytes = buildEscPosReceipt(tx, outlet, width, options);
   const writer = cachedSerial.port.writable.getWriter();
   try {
     await writer.write(bytes);
@@ -476,9 +564,10 @@ export async function printViaSerial(
 export function printViaRawBT(
   tx: Transaction,
   outlet: Outlet | undefined,
-  width: PaperWidth
+  width: PaperWidth,
+  options?: ReceiptPrintOptions
 ): void {
-  const bytes = buildEscPosReceipt(tx, outlet, width);
+  const bytes = buildEscPosReceipt(tx, outlet, width, options);
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
@@ -498,15 +587,24 @@ function escapeHtml(text: string): string {
 export function printReceiptViaBrowser(
   tx: Transaction,
   outlet: Outlet | undefined,
-  width: PaperWidth = '58mm'
+  width: PaperWidth = '58mm',
+  options?: ReceiptPrintOptions
 ): void {
   if (typeof document === 'undefined') return;
 
   const custName = tx.customerName || (tx as any).customer_name;
   const tblNum = tx.tableNumber || (tx as any).table_number;
   const cashier = tx.cashierName || (tx as any).cashier_name || 'Kasir';
+  const discountVal = Number(tx.discount) || 0;
 
-  const itemsHtml = (tx.items || [])
+  const {
+    customerItems,
+    baristaItems,
+    dapurItems,
+    totalTickets,
+  } = partitionReceiptItems(tx, options?.products || [], options?.addOnsTarget || 'auto');
+
+  const itemsHtml = customerItems
     .map((it: any) => {
       const name = escapeHtml(it.name || it.product_name || 'Item');
       const qty = Number(it.qty || 1);
@@ -523,13 +621,40 @@ export function printReceiptViaBrowser(
     })
     .join('');
 
-  const itemsOrderHtml = (tx.items || [])
-    .map((it: any) => {
-      const name = escapeHtml(it.name || it.product_name || 'Item');
-      const qty = Number(it.qty || 1);
-      return `<div class="row bold" style="margin-bottom:2px;"><span>${name}</span><span>${qty}x</span></div>`;
-    })
-    .join('');
+  const renderOrderList = (list: any[]) =>
+    list
+      .map((it: any) => {
+        const name = escapeHtml(it.name || it.product_name || 'Item');
+        const qty = Number(it.qty || 1);
+        return `<div class="row bold" style="margin-bottom:2px;"><span>${name}</span><span>${qty}x</span></div>`;
+      })
+      .join('');
+
+  const renderStationHtml = (title: string, list: any[]) => `
+    <div class="cut-line">- - - POTONG DISINI - - -</div>
+    <div class="center">
+      <div class="badge">${escapeHtml(title)}</div>
+      <div class="sub bold">${escapeHtml(outlet?.name || 'Cabang POS')}</div>
+    </div>
+    <div class="divider"></div>
+    <div class="sub">
+      <div class="row"><span>No. Struk:</span><span class="bold">${escapeHtml(tx.id)}</span></div>
+      <div class="row"><span>Waktu:</span><span>${escapeHtml(formatDateTime(tx.timestamp || ''))}</span></div>
+      ${custName ? `<div class="row"><span>Pelanggan:</span><span class="bold">${escapeHtml(custName)}</span></div>` : ''}
+      ${tblNum ? `<div class="row"><span>No. Meja:</span><span class="bold">${escapeHtml(tblNum)}</span></div>` : ''}
+    </div>
+    <div class="divider"></div>
+    <div class="sub">${renderOrderList(list)}</div>
+    <div class="divider"></div>
+  `;
+
+  let ticketSeq = 1;
+  const baristaSectionHtml = baristaItems.length > 0
+    ? renderStationHtml(`${++ticketSeq}/${totalTickets} • BARISTA`, baristaItems)
+    : '';
+  const dapurSectionHtml = dapurItems.length > 0
+    ? renderStationHtml(`${++ticketSeq}/${totalTickets} • DAPUR`, dapurItems)
+    : '';
 
   const pageWidth = width === '80mm' ? '80mm' : '58mm';
   const contentWidth = width === '80mm' ? '72mm' : '50mm';
@@ -575,7 +700,7 @@ export function printReceiptViaBrowser(
 <body>
   <!-- 1. CUSTOMER -->
   <div class="center">
-    <div class="badge">1/3 • STRUK CUSTOMER</div>
+    <div class="badge">1/${totalTickets} • STRUK CUSTOMER</div>
     <div class="title">KODPEN COFFEE</div>
     <div class="sub bold">${escapeHtml(outlet?.name || 'Cabang POS')}</div>
     <div class="sub">${escapeHtml(outlet?.address || 'Jl. Kopi Nikmat Indonesia')}</div>
@@ -594,6 +719,7 @@ export function printReceiptViaBrowser(
   <div class="divider"></div>
   <div class="sub">
     <div class="row"><span>Subtotal:</span><span>${escapeHtml(formatRupiah(tx.subtotal || 0))}</span></div>
+    ${discountVal > 0 ? `<div class="row"><span>Potongan:</span><span>-${escapeHtml(formatRupiah(discountVal))}</span></div>` : ''}
     <div class="row total-row"><span>TOTAL:</span><span>${escapeHtml(formatRupiah(tx.total || 0))}</span></div>
     <div class="row"><span>Bayar:</span><span>${escapeHtml(formatRupiah(tx.paid || 0))}</span></div>
     <div class="row"><span>Kembalian:</span><span>${escapeHtml(formatRupiah(tx.change || 0))}</span></div>
@@ -604,39 +730,8 @@ export function printReceiptViaBrowser(
     <div>Semoga harimu menyenangkan</div>
   </div>
 
-  <!-- 2. BARISTA -->
-  <div class="cut-line">- - - POTONG DISINI - - -</div>
-  <div class="center">
-    <div class="badge">2/3 • BARISTA</div>
-    <div class="sub bold">${escapeHtml(outlet?.name || 'Cabang POS')}</div>
-  </div>
-  <div class="divider"></div>
-  <div class="sub">
-    <div class="row"><span>No. Struk:</span><span class="bold">${escapeHtml(tx.id)}</span></div>
-    <div class="row"><span>Waktu:</span><span>${escapeHtml(formatDateTime(tx.timestamp || ''))}</span></div>
-    ${custName ? `<div class="row"><span>Pelanggan:</span><span class="bold">${escapeHtml(custName)}</span></div>` : ''}
-    ${tblNum ? `<div class="row"><span>No. Meja:</span><span class="bold">${escapeHtml(tblNum)}</span></div>` : ''}
-  </div>
-  <div class="divider"></div>
-  <div class="sub">${itemsOrderHtml}</div>
-  <div class="divider"></div>
-
-  <!-- 3. DAPUR -->
-  <div class="cut-line">- - - POTONG DISINI - - -</div>
-  <div class="center">
-    <div class="badge">3/3 • DAPUR</div>
-    <div class="sub bold">${escapeHtml(outlet?.name || 'Cabang POS')}</div>
-  </div>
-  <div class="divider"></div>
-  <div class="sub">
-    <div class="row"><span>No. Struk:</span><span class="bold">${escapeHtml(tx.id)}</span></div>
-    <div class="row"><span>Waktu:</span><span>${escapeHtml(formatDateTime(tx.timestamp || ''))}</span></div>
-    ${custName ? `<div class="row"><span>Pelanggan:</span><span class="bold">${escapeHtml(custName)}</span></div>` : ''}
-    ${tblNum ? `<div class="row"><span>No. Meja:</span><span class="bold">${escapeHtml(tblNum)}</span></div>` : ''}
-  </div>
-  <div class="divider"></div>
-  <div class="sub">${itemsOrderHtml}</div>
-  <div class="divider"></div>
+  ${baristaSectionHtml}
+  ${dapurSectionHtml}
 </body>
 </html>`;
 

@@ -61,6 +61,9 @@ interface KodpenContextType {
   ingredientStocks: Record<string, Record<string, number>>;
   ingredientLogs: IngredientLog[];
   ingredientExpenses: IngredientExpense[];
+  ingredientCategories: string[];
+  handleAddIngredientCategory: (cat: string) => void;
+  handleDeleteIngredientCategory: (cat: string) => void;
   transactions: Transaction[];
   draftOrders: DraftOrder[];
   activeDraftId: string | null;
@@ -79,7 +82,7 @@ interface KodpenContextType {
   cartSubtotal: number;
   cartTax: number;
   cartTotal: number;
-  handleProcessCheckout: (method: 'Tunai' | 'QRIS', cashReceived: number) => Promise<Transaction | null>;
+  handleProcessCheckout: (method: 'Tunai' | 'QRIS', cashReceived: number, discount?: number) => Promise<Transaction | null>;
   handleSaveProduct: (data: any) => Promise<void>;
   handleDeleteProduct: (id: string) => Promise<void>;
   handleSaveIngredientDef: (data: any) => Promise<void>;
@@ -130,6 +133,13 @@ const KodpenContext = createContext<KodpenContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY = 'KODPEN_POS_STATE_V1';
 const CURRENT_USER_KEY = 'KODPEN_CURRENT_USER';
+const DEFAULT_INGREDIENT_CATEGORIES = [
+  'Kopi',
+  'Susu & Dairy',
+  'Pemanis & Sirup',
+  'Bubuk & Perasa',
+  'Kemasan'
+];
 
 export function KodpenProvider({ children }: { children: ReactNode }) {
   const [outlets, setOutlets] = useState<Outlet[]>(SeedOutlets);
@@ -140,6 +150,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   const [ingredientStocks, setIngredientStocks] = useState<Record<string, Record<string, number>>>(SeedIngredientStocks);
   const [ingredientLogs, setIngredientLogs] = useState<IngredientLog[]>(SeedIngredientLogs);
   const [ingredientExpenses, setIngredientExpenses] = useState<IngredientExpense[]>([]);
+  const [ingredientCategories, setIngredientCategories] = useState<string[]>(DEFAULT_INGREDIENT_CATEGORIES);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [draftOrders, setDraftOrders] = useState<DraftOrder[]>([]);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
@@ -207,6 +218,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           if (parsed.ingredientStocks) setIngredientStocks(parsed.ingredientStocks);
           if (parsed.ingredientLogs) setIngredientLogs(parsed.ingredientLogs);
           if (parsed.ingredientExpenses) setIngredientExpenses(parsed.ingredientExpenses);
+          if (parsed.ingredientCategories && Array.isArray(parsed.ingredientCategories)) {
+            setIngredientCategories(parsed.ingredientCategories);
+          }
           if (parsed.transactions) setTransactions(parsed.transactions);
           if (parsed.draftOrders) setDraftOrders(parsed.draftOrders);
           if (parsed.activeOutletId) setActiveOutletId(parsed.activeOutletId);
@@ -240,6 +254,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     ingredientStocks: Record<string, Record<string, number>>;
     ingredientLogs: IngredientLog[];
     ingredientExpenses: IngredientExpense[];
+    ingredientCategories: string[];
     transactions: Transaction[];
     draftOrders: DraftOrder[];
     activeOutletId: string;
@@ -255,6 +270,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientStocks: overrides?.ingredientStocks || ingredientStocks,
         ingredientLogs: overrides?.ingredientLogs || ingredientLogs,
         ingredientExpenses: overrides?.ingredientExpenses || ingredientExpenses,
+        ingredientCategories: overrides?.ingredientCategories || ingredientCategories,
         transactions: overrides?.transactions || transactions,
         draftOrders: overrides?.draftOrders || draftOrders,
         activeOutletId: overrides?.activeOutletId || activeOutletId,
@@ -376,6 +392,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           customerName: t.customer_name || '',
           tableNumber: t.table_number || '',
           subtotal: Number(t.subtotal) || 0,
+          discount: Number(t.discount) || 0,
           tax: Number(t.tax) || 0,
           total: Number(t.total) || 0,
           method: t.method || 'Tunai',
@@ -462,6 +479,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       customerName?: string | null;
       tableNumber?: string | null;
       subtotal: number;
+      discount?: number;
       tax: number;
       total: number;
       method: string;
@@ -487,6 +505,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       ...baseRow,
       customer_name: tx.customerName || null,
       table_number: tx.tableNumber || null,
+      discount: Number(tx.discount) || 0,
       paid: Number(tx.paid) || Number(tx.total) || 0,
       change: Number(tx.change) || 0,
       items: tx.items || []
@@ -598,6 +617,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           customerName: tx.customerName || (tx as any).customer_name || null,
           tableNumber: tx.tableNumber || (tx as any).table_number || null,
           subtotal: Number(tx.subtotal) || 0,
+          discount: Number(tx.discount) || 0,
           tax: Number(tx.tax) || 0,
           total: Number(tx.total) || 0,
           method: tx.method || 'Tunai',
@@ -641,9 +661,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     setCart(prev => {
       const existing = prev.find(i => i.productId === product.id);
       if (existing) {
-        return prev.map(i => i.productId === product.id ? { ...i, qty: i.qty + 1 } : i);
+        return prev.map(i => i.productId === product.id ? { ...i, qty: i.qty + 1, category: i.category || product.category } : i);
       }
-      return [...prev, { productId: product.id, name: product.name, price: product.price, qty: 1 }];
+      return [...prev, { productId: product.id, name: product.name, category: product.category, price: product.price, qty: 1 }];
     });
     showToast(`Ditambahkan ke keranjang: ${product.name}`, 'info');
   };
@@ -784,7 +804,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   };
 
   // Process Checkout
-  const handleProcessCheckout = async (paymentMethod: 'Tunai' | 'QRIS', cashReceived: number): Promise<Transaction | null> => {
+  const handleProcessCheckout = async (paymentMethod: 'Tunai' | 'QRIS', cashReceived: number, discount: number = 0): Promise<Transaction | null> => {
     if (cart.length === 0) {
       showToast('Keranjang masih kosong!', 'warning');
       return null;
@@ -796,8 +816,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
 
     const subtotal = cartSubtotal;
+    const safeDiscount = Math.max(0, Math.min(subtotal, Number(discount) || 0));
     const tax = cartTax;
-    const total = cartTotal;
+    const total = Math.max(0, subtotal - safeDiscount);
 
     if (paymentMethod === 'Tunai' && cashReceived < total) {
       showToast(`Uang tunai kurang! Minimal: ${formatRupiah(total)}`, 'warning');
@@ -832,6 +853,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       customerName: finalCustomerName,
       tableNumber: finalTableNumber,
       subtotal,
+      discount: safeDiscount,
       tax,
       total,
       method: paymentMethod,
@@ -848,11 +870,11 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (error) {
           rpcErrMsg = error.message;
         } else {
-          // Ensure customer_name & table_number are also updated even if DB still has older RPC version
-          if (finalCustomerName || finalTableNumber) {
+          // Ensure customer_name, table_number & discount are also updated even if DB still has older RPC version
+          if (finalCustomerName || finalTableNumber || safeDiscount > 0) {
             await client
               .from('transactions')
-              .update({ customer_name: finalCustomerName, table_number: finalTableNumber })
+              .update({ customer_name: finalCustomerName, table_number: finalTableNumber, discount: safeDiscount })
               .eq('id', data?.transactionId || txId);
           }
           const newTx = finalizeCheckout(data?.transactionId || txId, payload, txTimestamp);
@@ -872,6 +894,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         customerName: finalCustomerName,
         tableNumber: finalTableNumber,
         subtotal,
+        discount: safeDiscount,
         tax,
         total,
         method: paymentMethod,
@@ -1648,6 +1671,29 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast(`Outlet "${cleanName}" berhasil disimpan!`, 'success');
   };
 
+  const handleAddIngredientCategory = (cat: string) => {
+    const clean = cat.trim();
+    if (!clean) {
+      showToast('Nama kategori tidak boleh kosong!', 'warning');
+      return;
+    }
+    if (ingredientCategories.some(c => c.toLowerCase() === clean.toLowerCase())) {
+      showToast(`Kategori "${clean}" sudah ada!`, 'warning');
+      return;
+    }
+    const next = [...ingredientCategories, clean];
+    setIngredientCategories(next);
+    saveStateLocally({ ingredientCategories: next });
+    showToast(`Kategori "${clean}" berhasil ditambahkan!`, 'success');
+  };
+
+  const handleDeleteIngredientCategory = (cat: string) => {
+    const next = ingredientCategories.filter(c => c !== cat);
+    setIngredientCategories(next);
+    saveStateLocally({ ingredientCategories: next });
+    showToast(`Kategori "${cat}" dihapus.`, 'info');
+  };
+
   const handleLogout = () => {
     setCurrentUser(null);
     setCart([]);
@@ -1672,6 +1718,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientStocks,
         ingredientLogs,
         ingredientExpenses,
+        ingredientCategories,
+        handleAddIngredientCategory,
+        handleDeleteIngredientCategory,
         transactions,
         draftOrders,
         activeDraftId,

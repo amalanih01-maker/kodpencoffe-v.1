@@ -46,10 +46,14 @@ export default function KelolaBarangPage() {
   };
 
   const handleOpenEdit = (prod: Product) => {
+    const normalizedCat =
+      prod.category === 'Makanan' || prod.category === 'Snack'
+        ? 'Makanan & Snack'
+        : prod.category;
     setEditProduct({
       id: prod.id,
       name: prod.name,
-      category: prod.category,
+      category: normalizedCat,
       price: prod.price,
       image: prod.image,
       active: prod.active,
@@ -276,8 +280,8 @@ export default function KelolaBarangPage() {
                   >
                     <option value="Kopi">Kopi</option>
                     <option value="Non-Kopi">Non-Kopi</option>
-                    <option value="Makanan">Makanan</option>
-                    <option value="Snack">Snack</option>
+                    <option value="Makanan & Snack">Makanan & Snack</option>
+                    <option value="Add Ons">Add Ons</option>
                   </select>
                 </div>
                 <div>
