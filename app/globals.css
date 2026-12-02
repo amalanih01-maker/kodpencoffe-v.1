@@ -38,21 +38,27 @@ select option {
 
 /* Print Styles for Receipt */
 @media print {
+  @page {
+    size: 58mm auto;
+    margin: 2mm;
+  }
   body * {
     visibility: hidden;
   }
   #receipt-paper, #receipt-paper * {
     visibility: visible;
+    color: #000000 !important;
+    border-color: #000000 !important;
   }
   #receipt-paper {
     position: fixed;
     left: 0;
     top: 0;
     width: 100%;
-    max-width: 320px;
-    padding: 16px;
-    background: white !important;
-    color: black !important;
+    max-width: 300px;
+    padding: 8px;
+    background: #ffffff !important;
+    color: #000000 !important;
     box-shadow: none !important;
   }
   .no-print {
