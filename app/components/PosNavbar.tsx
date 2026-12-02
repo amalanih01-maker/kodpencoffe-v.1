@@ -9,19 +9,22 @@ import {
   ShoppingBag,
   Receipt,
   LogOut,
-  Boxes
+  Boxes,
+  ClipboardList
 } from 'lucide-react';
 import { useKodpen } from '@/lib/KodpenContext';
 
 interface PosNavbarProps {
   onOpenHistory?: () => void;
+  onOpenDrafts?: () => void;
 }
 
-export default function PosNavbar({ onOpenHistory }: PosNavbarProps) {
+export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProps) {
   const pathname = usePathname();
   const {
     currentUser,
     outlets,
+    draftOrders,
     activeOutletId,
     setActiveOutletId,
     handleLogout
@@ -58,6 +61,7 @@ export default function PosNavbar({ onOpenHistory }: PosNavbarProps) {
         : activeOutletId;
 
   const activeOutlet = outlets.find(o => o.id === posOutletId) || outlets[0];
+  const outletDraftCount = draftOrders.filter(d => d.outletId === posOutletId).length;
   const isOnPos = pathname === '/' || pathname === '/transaksi' || pathname === '/shop';
   const isOnStock = pathname === '/kelola_shop';
 
@@ -147,6 +151,22 @@ export default function PosNavbar({ onOpenHistory }: PosNavbarProps) {
                 </option>
               ))}
             </select>
+          )}
+
+          {onOpenDrafts && (
+            <button
+              type="button"
+              onClick={onOpenDrafts}
+              className="px-3.5 py-2 rounded-xl bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#F3E5AB] text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <ClipboardList className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>Draft Pesanan</span>
+              {outletDraftCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#D4AF37] text-[#050505] text-[10px] font-extrabold leading-none">
+                  {outletDraftCount}
+                </span>
+              )}
+            </button>
           )}
 
           {onOpenHistory && (

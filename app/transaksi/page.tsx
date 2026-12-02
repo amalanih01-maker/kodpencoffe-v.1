@@ -56,6 +56,7 @@ export default function TransaksiPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'Tunai' | 'QRIS'>('Tunai');
   const [cashReceived, setCashReceived] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -106,7 +107,10 @@ export default function TransaksiPage() {
 
   return (
     <div className="min-h-screen bg-[#050505] text-zinc-100 flex flex-col animate-in fade-in duration-200">
-      <PosNavbar onOpenHistory={() => setIsHistoryOpen(true)} />
+      <PosNavbar
+        onOpenHistory={() => setIsHistoryOpen(true)}
+        onOpenDrafts={() => setIsDraftModalOpen(true)}
+      />
 
       {/* MAIN 2-COLUMN POS WORKSPACE (KERANJANG TETAP DI KANAN) */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6 flex flex-col sm:flex-row items-start gap-5 lg:gap-6">
@@ -310,19 +314,8 @@ export default function TransaksiPage() {
               </div>
             </div>
 
-            {/* DRAFT PESANAN SECTION (DI ATAS PEMBAYARAN) */}
+            {/* INPUT PELANGGAN & SIMPAN DRAFT (DI ATAS PEMBAYARAN) */}
             <div className="pt-3 border-t border-[#D4AF37]/15 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-bold text-[#F3E5AB] flex items-center gap-1.5">
-                  <ClipboardList className="w-4 h-4 text-[#D4AF37]" />
-                  <span>Draft Pesanan ({outletDrafts.length})</span>
-                </div>
-                <span className="text-[10px] text-zinc-400">
-                  Klik draft untuk masuk keranjang
-                </span>
-              </div>
-
-              {/* Input Nama Pelanggan & Nomor Meja */}
               <div className="grid grid-cols-5 gap-2">
                 <div className="col-span-3 relative">
                   <UserIcon className="w-3.5 h-3.5 text-[#D4AF37] absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -345,54 +338,6 @@ export default function TransaksiPage() {
                   />
                 </div>
               </div>
-
-              {/* List Draft Pesanan (Nama Pelanggan, Nomor Meja, Total Pembayaran) */}
-              {outletDrafts.length > 0 && (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {outletDrafts.map(draft => (
-                    <div
-                      key={draft.id}
-                      onClick={() => handleLoadDraftOrder(draft.id)}
-                      className={`p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
-                        activeDraftId === draft.id
-                          ? 'bg-[#D4AF37]/15 border-[#D4AF37]'
-                          : 'bg-[#121318] border-[#D4AF37]/20 hover:border-[#D4AF37]/60'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-[#F3E5AB] text-xs truncate">
-                            {draft.customerName}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-[#D4AF37]/20 text-[#F3E5AB] text-[10px] font-bold">
-                            Meja {draft.tableNumber}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400 mt-0.5">
-                          {draft.items.reduce((s, i) => s + i.qty, 0)} item •{' '}
-                          <strong className="text-[#D4AF37]">{formatRupiah(draft.total)}</strong>
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="px-2 py-1 rounded-lg bg-[#D4AF37] text-[#050505] text-[10px] font-extrabold">
-                          Ke Keranjang
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteDraftOrder(draft.id);
-                          }}
-                          className="p-1 rounded-lg text-zinc-400 hover:text-rose-400"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
 
               <button
                 type="button"
@@ -531,6 +476,95 @@ export default function TransaksiPage() {
               >
                 <span>{isProcessing ? 'Memproses...' : 'Selesaikan Transaksi'}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DRAFT PESANAN MODAL (DARI NAVBAR DI SAMPING RIWAYAT OUTLET) */}
+      {isDraftModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-[#0D0E12] rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-[#D4AF37]/30 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-[#D4AF37]/15">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#D4AF37] flex items-center justify-center">
+                  <ClipboardList className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-[#F3E5AB] text-base">
+                    Draft Pesanan • {activeOutlet?.name}
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Pilih draft pesanan untuk dimasukkan ke Keranjang Pesanan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDraftModalOpen(false)}
+                className="p-1 rounded-lg text-zinc-400 hover:bg-[#D4AF37]/10 hover:text-[#F3E5AB]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 overflow-y-auto flex-1">
+              {outletDrafts.length === 0 ? (
+                <div className="py-12 text-center text-zinc-400 text-xs">
+                  Belum ada draft pesanan tersimpan di {activeOutlet?.name}.
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#07080A] text-[11px] font-bold uppercase text-[#D4AF37] border-b border-[#D4AF37]/20">
+                      <th className="py-2.5 px-3">NAMA PELANGGAN</th>
+                      <th className="py-2.5 px-3">NO. MEJA</th>
+                      <th className="py-2.5 px-3">PESANAN</th>
+                      <th className="py-2.5 px-3 text-right">TOTAL PEMBAYARAN</th>
+                      <th className="py-2.5 px-3 text-right">AKSI</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#D4AF37]/10">
+                    {outletDrafts.map(draft => (
+                      <tr key={draft.id} className="hover:bg-[#D4AF37]/5">
+                        <td className="py-3 px-3 font-bold text-[#F3E5AB]">{draft.customerName}</td>
+                        <td className="py-3 px-3">
+                          <span className="px-2 py-0.5 rounded-md bg-[#D4AF37]/20 text-[#F3E5AB] text-[11px] font-bold">
+                            Meja {draft.tableNumber}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-zinc-300">
+                          {draft.items.map(i => `${i.name} (${i.qty}x)`).join(', ')}
+                        </td>
+                        <td className="py-3 px-3 text-right font-extrabold text-[#D4AF37]">
+                          {formatRupiah(draft.total)}
+                        </td>
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleLoadDraftOrder(draft.id);
+                                setIsDraftModalOpen(false);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] font-extrabold text-[11px] transition"
+                            >
+                              Ke Keranjang
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteDraftOrder(draft.id)}
+                              className="p-1.5 rounded-lg bg-rose-950/50 text-rose-400 hover:bg-rose-900/60 border border-rose-500/30 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>
