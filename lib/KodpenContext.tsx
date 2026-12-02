@@ -960,6 +960,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
   // Ingredient Mutators
   const handleSaveIngredientDef = async (data: any) => {
+    if (currentUser?.role !== 'SUPERADMIN') {
+      showToast('Hanya Superadmin yang dapat menambah/mengubah master bahan baku!', 'warning');
+      return;
+    }
     let updatedIngredients: Ingredient[];
     let nextIStocks = ingredientStocks;
     if (data.id) {
@@ -1021,6 +1025,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   };
 
   const handleDeleteIngredientDef = async (id: string) => {
+    if (currentUser?.role !== 'SUPERADMIN') {
+      showToast('Hanya Superadmin yang dapat menghapus bahan baku!', 'warning');
+      return;
+    }
     const updated = ingredients.filter(i => i.id !== id);
     setIngredients(updated);
 
@@ -1122,12 +1130,26 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   };
 
   const handleAdjustIngredientStock = async (outletId: string, ingredientId: string, delta: number, type: string, note?: string) => {
+    if (currentUser?.role !== 'SUPERADMIN') {
+      if (delta <= 0) {
+        showToast('Kasir hanya diperbolehkan menambah stok, tidak dapat mengurangi stok!', 'warning');
+        return;
+      }
+      if (currentUser?.outlet_id && outletId !== currentUser.outlet_id) {
+        showToast('Kasir hanya dapat menambah stok di outlet tugasnya sendiri!', 'warning');
+        return;
+      }
+    }
     const current = ingredientStocks[outletId]?.[ingredientId] || 0;
     const updated = Math.max(0, current + delta);
     await persistIngredientStock(outletId, ingredientId, updated, delta, type, note);
   };
 
   const handleSetIngredientStock = async (outletId: string, ingredientId: string, newStock: number, note?: string) => {
+    if (currentUser?.role !== 'SUPERADMIN') {
+      showToast('Hanya Superadmin yang dapat melakukan koreksi/ubah angka stok!', 'warning');
+      return;
+    }
     const current = ingredientStocks[outletId]?.[ingredientId] || 0;
     const updated = Math.max(0, Number(newStock) || 0);
     const delta = updated - current;

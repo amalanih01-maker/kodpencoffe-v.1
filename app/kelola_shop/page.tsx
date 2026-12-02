@@ -72,13 +72,18 @@ export default function KelolaShopPage() {
   });
 
   const isSuperadmin = currentUser?.role === 'SUPERADMIN';
+  const kasirOutletId = currentUser?.outlet_id || (activeOutletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : activeOutletId);
   const isAllOutlets = isSuperadmin && activeOutletId === 'ALL';
+
   const displayedOutlets = isAllOutlets
     ? outlets
-    : outlets.filter(o => o.id === (activeOutletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : activeOutletId));
+    : outlets.filter(o => o.id === (isSuperadmin ? activeOutletId : kasirOutletId));
+
   const filteredLogs = isAllOutlets
     ? ingredientLogs
-    : ingredientLogs.filter(log => log.outletId === activeOutletId);
+    : ingredientLogs.filter(log => log.outletId === (isSuperadmin ? activeOutletId : kasirOutletId));
+
+  const kasirOutlet = outlets.find(o => o.id === kasirOutletId);
 
   const allCategories = Array.from(
     new Set([...DEFAULT_CATEGORIES, ...ingredients.map(i => i.category).filter(Boolean)])
@@ -131,14 +136,19 @@ export default function KelolaShopPage() {
     if (!ingStockModal) return;
 
     if (ingStockModal.mode === 'restock') {
+      const addAmount = Number(ingStockModal.amount) || 0;
+      if (addAmount <= 0) {
+        showToast('Jumlah penambahan stok harus lebih dari 0!', 'warning');
+        return;
+      }
       await handleAdjustIngredientStock(
         ingStockModal.outletId,
         ingStockModal.ingredientId,
-        Number(ingStockModal.amount) || 0,
+        addAmount,
         'Restock Masuk (+)',
         ingStockModal.note || 'Restock Bahan Baku'
       );
-    } else {
+    } else if (isSuperadmin) {
       await handleSetIngredientStock(
         ingStockModal.outletId,
         ingStockModal.ingredientId,
@@ -161,11 +171,13 @@ export default function KelolaShopPage() {
                 Manajemen Stok Bahan Baku (Raw Materials)
               </h3>
               <span className="px-2.5 py-0.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#D4AF37] text-[10px] font-bold uppercase tracking-wider">
-                SUPERADMIN ONLY
+                {isSuperadmin ? 'SUPERADMIN' : `KASIR • ${kasirOutlet?.name || 'OUTLET'} (TAMBAH STOK SAJA)`}
               </span>
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Kelola stok Espresso Beans, KSM, Creamer, Susu UHT, dan bahan baku lainnya per outlet
+              {isSuperadmin
+                ? 'Kelola stok Espresso Beans, KSM, Creamer, Susu UHT, dan bahan baku lainnya per outlet'
+                : `Tambahkan stok bahan baku masuk (+) untuk ${kasirOutlet?.name || 'outlet Anda'}. Pengurangan stok dilakukan otomatis saat penjualan.`}
             </p>
           </div>
 
@@ -192,14 +204,16 @@ export default function KelolaShopPage() {
               />
             </div>
 
-            <button
-              type="button"
-              onClick={handleOpenAddIng}
-              className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-extrabold shadow-sm transition flex items-center gap-1.5 shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Bahan Baru</span>
-            </button>
+            {isSuperadmin && (
+              <button
+                type="button"
+                onClick={handleOpenAddIng}
+                className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-extrabold shadow-sm transition flex items-center gap-1.5 shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Tambah Bahan Baru</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -214,10 +228,10 @@ export default function KelolaShopPage() {
             </h4>
             <p className="text-xs text-zinc-400 max-w-sm mb-5">
               {ingredients.length === 0
-                ? 'Daftar bahan baku masih kosong. Tambahkan Espresso Beans, Susu UHT, KSM, atau Sirup untuk mengelola stok tiap outlet.'
+                ? 'Daftar bahan baku masih kosong. Superadmin dapat menambahkan master bahan baku.'
                 : 'Tidak ada bahan baku yang cocok dengan kategori atau pencarian Anda.'}
             </p>
-            {ingredients.length === 0 && (
+            {ingredients.length === 0 && isSuperadmin && (
               <button
                 type="button"
                 onClick={handleOpenAddIng}
@@ -245,10 +259,14 @@ export default function KelolaShopPage() {
                       </th>
                     );
                   })}
-                  <th className="py-3.5 px-4 text-center bg-[#07080A]">
-                    {isAllOutlets ? 'TOTAL SEMUA' : 'TOTAL OUTLET'}
-                  </th>
-                  <th className="py-3.5 px-5 text-right bg-[#07080A]">KELOLA BAHAN</th>
+                  {isSuperadmin && (
+                    <>
+                      <th className="py-3.5 px-4 text-center bg-[#07080A]">
+                        {isAllOutlets ? 'TOTAL SEMUA' : 'TOTAL OUTLET'}
+                      </th>
+                      <th className="py-3.5 px-5 text-right bg-[#07080A]">KELOLA BAHAN</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#D4AF37]/10">
@@ -282,7 +300,7 @@ export default function KelolaShopPage() {
                       {displayedOutlets.map(o => {
                         const val = ingredientStocks[o.id]?.[ing.id] ?? 0;
                         const isLow = val <= minAlert;
-                        const canEdit = isSuperadmin || o.id === activeOutletId;
+                        const canAdd = isSuperadmin || o.id === kasirOutletId;
 
                         return (
                           <td key={o.id} className="py-4 px-4 text-center">
@@ -301,49 +319,49 @@ export default function KelolaShopPage() {
                                 >
                                   {formatNumberID(val)}
                                 </span>
-                                {canEdit && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      title={`Tambah Stok (${o.name})`}
-                                      onClick={() =>
-                                        setIngStockModal({
-                                          mode: 'restock',
-                                          outletId: o.id,
-                                          outletName: o.name,
-                                          ingredientId: ing.id,
-                                          ingredientName: ing.name,
-                                          unit: ing.unit,
-                                          currentStock: val,
-                                          amount: ing.unit === 'kaleng' || ing.unit === 'pcs' ? 10 : 1000,
-                                          note: 'Restock Bahan Baku Masuk'
-                                        })
-                                      }
-                                      className="w-5 h-5 rounded-full bg-[#D4AF37]/20 hover:bg-[#D4AF37] text-[#F3E5AB] hover:text-[#050505] flex items-center justify-center transition"
-                                    >
-                                      <Plus className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title={`Koreksi Stok (${o.name})`}
-                                      onClick={() =>
-                                        setIngStockModal({
-                                          mode: 'edit',
-                                          outletId: o.id,
-                                          outletName: o.name,
-                                          ingredientId: ing.id,
-                                          ingredientName: ing.name,
-                                          unit: ing.unit,
-                                          currentStock: val,
-                                          amount: val,
-                                          note: 'Koreksi Stok Opname'
-                                        })
-                                      }
-                                      className="w-5 h-5 rounded-full hover:bg-[#D4AF37]/20 text-zinc-400 hover:text-[#F3E5AB] flex items-center justify-center transition"
-                                    >
-                                      <Pencil className="w-3 h-3" />
-                                    </button>
-                                  </>
+                                {canAdd && (
+                                  <button
+                                    type="button"
+                                    title={`Tambah Stok (${o.name})`}
+                                    onClick={() =>
+                                      setIngStockModal({
+                                        mode: 'restock',
+                                        outletId: o.id,
+                                        outletName: o.name,
+                                        ingredientId: ing.id,
+                                        ingredientName: ing.name,
+                                        unit: ing.unit,
+                                        currentStock: val,
+                                        amount: ing.unit === 'kaleng' || ing.unit === 'pcs' ? 10 : 1000,
+                                        note: isSuperadmin ? 'Restock Bahan Baku Masuk' : `Restock Kasir (${currentUser?.name})`
+                                      })
+                                    }
+                                    className="w-5 h-5 rounded-full bg-[#D4AF37]/20 hover:bg-[#D4AF37] text-[#F3E5AB] hover:text-[#050505] flex items-center justify-center transition"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {isSuperadmin && (
+                                  <button
+                                    type="button"
+                                    title={`Koreksi Stok (${o.name})`}
+                                    onClick={() =>
+                                      setIngStockModal({
+                                        mode: 'edit',
+                                        outletId: o.id,
+                                        outletName: o.name,
+                                        ingredientId: ing.id,
+                                        ingredientName: ing.name,
+                                        unit: ing.unit,
+                                        currentStock: val,
+                                        amount: val,
+                                        note: 'Koreksi Stok Opname'
+                                      })
+                                    }
+                                    className="w-5 h-5 rounded-full hover:bg-[#D4AF37]/20 text-zinc-400 hover:text-[#F3E5AB] flex items-center justify-center transition"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
                                 )}
                               </div>
                               {isLow && (
@@ -356,32 +374,36 @@ export default function KelolaShopPage() {
                         );
                       })}
 
-                      <td className="py-4 px-4 text-center whitespace-nowrap">
-                        <span className="font-extrabold text-[#D4AF37] text-xs">
-                          {formatNumberID(totalStock)}
-                        </span>{' '}
-                        <span className="text-zinc-400 text-[11px] font-medium">{ing.unit}</span>
-                      </td>
+                      {isSuperadmin && (
+                        <>
+                          <td className="py-4 px-4 text-center whitespace-nowrap">
+                            <span className="font-extrabold text-[#D4AF37] text-xs">
+                              {formatNumberID(totalStock)}
+                            </span>{' '}
+                            <span className="text-zinc-400 text-[11px] font-medium">{ing.unit}</span>
+                          </td>
 
-                      <td className="py-4 px-5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditIng(ing)}
-                            className="px-3 py-1.5 rounded-xl bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/25 text-[#F3E5AB] font-semibold text-[11px] transition"
-                          >
-                            Edit Info
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteIngredientDef(ing.id)}
-                            title="Hapus Bahan Baku"
-                            className="p-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/30 text-rose-400 transition"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
+                          <td className="py-4 px-5 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditIng(ing)}
+                                className="px-3 py-1.5 rounded-xl bg-[#141519] hover:bg-[#D4AF37]/15 border border-[#D4AF37]/25 text-[#F3E5AB] font-semibold text-[11px] transition"
+                              >
+                                Edit Info
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteIngredientDef(ing.id)}
+                                title="Hapus Bahan Baku"
+                                className="p-1.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/30 text-rose-400 transition"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </>
+                      )}
                     </tr>
                   );
                 })}
@@ -437,7 +459,7 @@ export default function KelolaShopPage() {
         )}
       </div>
 
-      {/* MODAL RESTOCK (+) / KOREKSI (PENCIL) BAHAN BAKU */}
+      {/* MODAL RESTOCK (+) / KOREKSI (PENCIL - SUPERADMIN ONLY) */}
       {ingStockModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in">
           <div className="bg-[#0D0E12] rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-[#D4AF37]/30">
@@ -475,7 +497,7 @@ export default function KelolaShopPage() {
                 </label>
                 <input
                   type="number"
-                  min={0}
+                  min={ingStockModal.mode === 'restock' ? 1 : 0}
                   value={ingStockModal.amount}
                   onChange={(e) => setIngStockModal({ ...ingStockModal, amount: Number(e.target.value) || 0 })}
                   className="w-full text-sm font-bold px-3.5 py-2.5 rounded-xl bg-[#060708] border border-[#D4AF37]/30 text-[#F3E5AB] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
@@ -507,7 +529,7 @@ export default function KelolaShopPage() {
                   type="text"
                   value={ingStockModal.note}
                   onChange={(e) => setIngStockModal({ ...ingStockModal, note: e.target.value })}
-                  placeholder="Contoh: Kiriman Supplier / Stock Opname"
+                  placeholder="Contoh: Kiriman Supplier"
                   className="w-full text-xs px-3.5 py-2 rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-zinc-100"
                 />
               </div>
@@ -524,7 +546,7 @@ export default function KelolaShopPage() {
                   type="submit"
                   className="px-5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#050505] text-xs font-extrabold shadow-sm flex items-center gap-1.5"
                 >
-                  <Check className="w-4 h-4" /> Simpan Stok
+                  <Check className="w-4 h-4" /> Tambah Stok
                 </button>
               </div>
             </form>
@@ -532,8 +554,8 @@ export default function KelolaShopPage() {
         </div>
       )}
 
-      {/* MODAL TAMBAH / EDIT INFO BAHAN BAKU */}
-      {isModalIngOpen && (
+      {/* MODAL TAMBAH / EDIT INFO BAHAN BAKU (SUPERADMIN ONLY) */}
+      {isSuperadmin && isModalIngOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in">
           <div className="bg-[#0D0E12] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-[#D4AF37]/30 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#D4AF37]/15">
