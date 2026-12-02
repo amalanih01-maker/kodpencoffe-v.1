@@ -337,6 +337,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           outletId: t.outlet_id,
           cashierId: t.cashier_id,
           cashierName: t.cashier_name,
+          customerName: t.customer_name || '',
+          tableNumber: t.table_number || '',
           subtotal: Number(t.subtotal) || 0,
           tax: Number(t.tax) || 0,
           total: Number(t.total) || 0,
@@ -394,6 +396,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       outletId: string;
       cashierId: string;
       cashierName: string;
+      customerName?: string | null;
+      tableNumber?: string | null;
       subtotal: number;
       tax: number;
       total: number;
@@ -418,6 +422,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
     const fullRow = {
       ...baseRow,
+      customer_name: tx.customerName || null,
+      table_number: tx.tableNumber || null,
       paid: Number(tx.paid) || Number(tx.total) || 0,
       change: Number(tx.change) || 0,
       items: tx.items || []
@@ -526,6 +532,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           outletId: tx.outletId || (tx as any).outlet_id || 'OUTLET_1',
           cashierId: tx.cashierId || (tx as any).cashier_id || 'USR_1',
           cashierName: tx.cashierName || (tx as any).cashier_name || 'Kasir',
+          customerName: tx.customerName || (tx as any).customer_name || null,
+          tableNumber: tx.tableNumber || (tx as any).table_number || null,
           subtotal: Number(tx.subtotal) || 0,
           tax: Number(tx.tax) || 0,
           total: Number(tx.total) || 0,
@@ -751,11 +759,15 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const client = getSupabaseClient();
     const txId = `TRX-${Date.now()}`;
     const txTimestamp = new Date().toISOString();
+    const finalCustomerName = customerName.trim() || null;
+    const finalTableNumber = tableNumber.trim() || null;
     const payload = {
       id: txId,
       outletId: posOutletId,
       cashierId: currentUser.id,
       cashierName: currentUser.name,
+      customerName: finalCustomerName,
+      tableNumber: finalTableNumber,
       subtotal,
       tax,
       total,
@@ -773,6 +785,13 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (error) {
           rpcErrMsg = error.message;
         } else {
+          // Ensure customer_name & table_number are also updated even if DB still has older RPC version
+          if (finalCustomerName || finalTableNumber) {
+            await client
+              .from('transactions')
+              .update({ customer_name: finalCustomerName, table_number: finalTableNumber })
+              .eq('id', data?.transactionId || txId);
+          }
           const newTx = finalizeCheckout(data?.transactionId || txId, payload, txTimestamp);
           showToast('Transaksi berhasil dicatat ke Supabase Cloud!', 'success');
           return newTx;
@@ -787,6 +806,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         outletId: posOutletId,
         cashierId: currentUser.id,
         cashierName: currentUser.name,
+        customerName: finalCustomerName,
+        tableNumber: finalTableNumber,
         subtotal,
         tax,
         total,

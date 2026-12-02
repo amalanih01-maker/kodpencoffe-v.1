@@ -216,6 +216,7 @@ export default function AdminPage() {
                   <th className="py-2.5 px-4">ID TRANSAKSI</th>
                   <th className="py-2.5 px-4">WAKTU</th>
                   <th className="py-2.5 px-4">OUTLET</th>
+                  <th className="py-2.5 px-4">PELANGGAN / MEJA</th>
                   <th className="py-2.5 px-4">KASIR</th>
                   <th className="py-2.5 px-4">METODE</th>
                   <th className="py-2.5 px-4 text-right">TOTAL</th>
@@ -225,11 +226,27 @@ export default function AdminPage() {
               <tbody className="divide-y divide-[#D4AF37]/10">
                 {filteredTransactions.slice(0, 5).map(tx => {
                   const outlet = outlets.find(o => o.id === (tx.outletId || (tx as any).outlet_id));
+                  const custName = tx.customerName || (tx as any).customer_name;
+                  const tblNum = tx.tableNumber || (tx as any).table_number;
                   return (
                     <tr key={tx.id} className="hover:bg-[#D4AF37]/5 transition">
                       <td className="py-3 px-4 font-mono font-bold text-[#F3E5AB]">{tx.id}</td>
                       <td className="py-3 px-4 text-zinc-400">{formatDateTime(tx.timestamp || '')}</td>
                       <td className="py-3 px-4 font-semibold text-zinc-200">{outlet?.name || 'Outlet 1'}</td>
+                      <td className="py-3 px-4">
+                        {custName || tblNum ? (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-[#F3E5AB]">{custName || 'Pelanggan'}</span>
+                            {tblNum && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[10px] font-bold text-[#F3E5AB]">
+                                Meja {tblNum}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-zinc-500">-</span>
+                        )}
+                      </td>
                       <td className="py-3 px-4 text-zinc-300">{tx.cashierName || (tx as any).cashier_name}</td>
                       <td className="py-3 px-4">
                         <span className="px-2 py-0.5 rounded-md bg-[#141519] border border-[#D4AF37]/25 text-[#F3E5AB] text-[11px] font-bold">

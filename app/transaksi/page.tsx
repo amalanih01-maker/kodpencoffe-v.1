@@ -603,16 +603,34 @@ export default function TransaksiPage() {
                     <tr className="bg-[#07080A] text-[11px] font-bold uppercase text-[#D4AF37] border-b border-[#D4AF37]/20">
                       <th className="py-2.5 px-3">ID TRANSAKSI</th>
                       <th className="py-2.5 px-3">WAKTU</th>
+                      <th className="py-2.5 px-3">PELANGGAN / MEJA</th>
                       <th className="py-2.5 px-3">KASIR</th>
                       <th className="py-2.5 px-3 text-right">TOTAL</th>
                       <th className="py-2.5 px-3 text-center">STRUK</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#D4AF37]/10">
-                    {outletTransactions.map(tx => (
+                    {outletTransactions.map(tx => {
+                      const custName = tx.customerName || (tx as any).customer_name;
+                      const tblNum = tx.tableNumber || (tx as any).table_number;
+                      return (
                       <tr key={tx.id} className="hover:bg-[#D4AF37]/5">
                         <td className="py-2.5 px-3 font-mono font-bold text-[#F3E5AB]">{tx.id}</td>
                         <td className="py-2.5 px-3 text-zinc-400">{formatDateTime(tx.timestamp || '')}</td>
+                        <td className="py-2.5 px-3">
+                          {custName || tblNum ? (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-[#F3E5AB]">{custName || 'Pelanggan'}</span>
+                              {tblNum && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[10px] font-bold text-[#F3E5AB]">
+                                  Meja {tblNum}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-zinc-500">-</span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 text-zinc-200">{tx.cashierName || (tx as any).cashier_name}</td>
                         <td className="py-2.5 px-3 text-right font-extrabold text-[#D4AF37]">
                           {formatRupiah(tx.total)}
@@ -630,7 +648,8 @@ export default function TransaksiPage() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               )}

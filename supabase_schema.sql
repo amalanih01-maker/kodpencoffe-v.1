@@ -160,6 +160,8 @@ declare
     v_outlet_id text;
     v_cashier_id text;
     v_cashier_name text;
+    v_customer_name text;
+    v_table_number text;
     v_subtotal numeric;
     v_tax numeric;
     v_total numeric;
@@ -178,6 +180,8 @@ begin
     v_outlet_id := coalesce(payload->>'outletId', 'OUTLET_1');
     v_cashier_id := coalesce(payload->>'cashierId', 'USR_1');
     v_cashier_name := coalesce(payload->>'cashierName', 'Kasir');
+    v_customer_name := nullif(trim(coalesce(payload->>'customerName', '')), '');
+    v_table_number := nullif(trim(coalesce(payload->>'tableNumber', '')), '');
     v_subtotal := coalesce((payload->>'subtotal')::numeric, 0);
     v_tax := coalesce((payload->>'tax')::numeric, 0);
     v_total := coalesce((payload->>'total')::numeric, 0);
@@ -185,9 +189,11 @@ begin
     v_paid := coalesce((payload->>'paid')::numeric, v_total);
     v_change := coalesce((payload->>'change')::numeric, 0);
 
-    insert into transactions (id, outlet_id, cashier_id, cashier_name, subtotal, tax, total, method, paid, change, items, created_at)
-    values (v_tx_id, v_outlet_id, v_cashier_id, v_cashier_name, v_subtotal, v_tax, v_total, v_method, v_paid, v_change, coalesce(payload->'items', '[]'::jsonb), now())
-    on conflict (id) do nothing;
+    insert into transactions (id, outlet_id, cashier_id, cashier_name, customer_name, table_number, subtotal, tax, total, method, paid, change, items, created_at)
+    values (v_tx_id, v_outlet_id, v_cashier_id, v_cashier_name, v_customer_name, v_table_number, v_subtotal, v_tax, v_total, v_method, v_paid, v_change, coalesce(payload->'items', '[]'::jsonb), now())
+    on conflict (id) do update set
+        customer_name = coalesce(excluded.customer_name, transactions.customer_name),
+        table_number = coalesce(excluded.table_number, transactions.table_number);
 
     if payload ? 'items' and jsonb_array_length(payload->'items') > 0 then
         for item in select * from jsonb_array_elements(payload->'items') loop

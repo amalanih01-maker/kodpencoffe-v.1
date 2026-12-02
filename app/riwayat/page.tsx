@@ -31,8 +31,13 @@ export default function RiwayatPage() {
   const filteredTransactions = transactions.filter(tx => {
     const txOutlet = tx.outletId || (tx as any).outlet_id || 'OUTLET_1';
     const matchesOutlet = selectedOutletFilter === 'ALL' || txOutlet === selectedOutletFilter;
-    const matchesSearch = tx.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (tx.cashierName || (tx as any).cashier_name || '').toLowerCase().includes(searchQuery.toLowerCase());
+    const q = searchQuery.toLowerCase();
+    const customerName = (tx.customerName || (tx as any).customer_name || '').toLowerCase();
+    const tableNumber = (tx.tableNumber || (tx as any).table_number || '').toLowerCase();
+    const matchesSearch = tx.id.toLowerCase().includes(q) ||
+                          (tx.cashierName || (tx as any).cashier_name || '').toLowerCase().includes(q) ||
+                          customerName.includes(q) ||
+                          tableNumber.includes(q);
     return matchesOutlet && matchesSearch;
   });
 
@@ -100,7 +105,7 @@ export default function RiwayatPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari ID transaksi / kasir..."
+                placeholder="Cari ID, kasir, pelanggan, meja..."
                 className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl bg-[#060708] border border-[#D4AF37]/25 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
               />
             </div>
@@ -126,6 +131,8 @@ export default function RiwayatPage() {
                   <th className="py-3 px-5">ID TRANSAKSI</th>
                   <th className="py-3 px-5">WAKTU</th>
                   <th className="py-3 px-5">OUTLET</th>
+                  <th className="py-3 px-5">PELANGGAN</th>
+                  <th className="py-3 px-5">NO. MEJA</th>
                   <th className="py-3 px-5">KASIR</th>
                   <th className="py-3 px-5">METODE</th>
                   <th className="py-3 px-5 text-right">TOTAL</th>
@@ -135,11 +142,23 @@ export default function RiwayatPage() {
               <tbody className="divide-y divide-[#D4AF37]/10">
                 {filteredTransactions.map(tx => {
                   const outlet = outlets.find(o => o.id === (tx.outletId || (tx as any).outlet_id));
+                  const custName = tx.customerName || (tx as any).customer_name;
+                  const tblNum = tx.tableNumber || (tx as any).table_number;
                   return (
                     <tr key={tx.id} className="hover:bg-[#D4AF37]/5 transition">
                       <td className="py-3.5 px-5 font-mono font-bold text-[#F3E5AB]">{tx.id}</td>
                       <td className="py-3.5 px-5 text-zinc-400">{formatDateTime(tx.timestamp || '')}</td>
                       <td className="py-3.5 px-5 font-semibold text-zinc-200">{outlet?.name || 'Outlet 1'}</td>
+                      <td className="py-3.5 px-5 font-semibold text-[#F3E5AB]">{custName || '-'}</td>
+                      <td className="py-3.5 px-5">
+                        {tblNum ? (
+                          <span className="px-2 py-0.5 rounded bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[11px] font-bold text-[#F3E5AB]">
+                            Meja {tblNum}
+                          </span>
+                        ) : (
+                          <span className="text-zinc-500">-</span>
+                        )}
+                      </td>
                       <td className="py-3.5 px-5 text-zinc-300">{tx.cashierName || (tx as any).cashier_name}</td>
                       <td className="py-3.5 px-5">
                         <span className="px-2.5 py-0.5 rounded-md bg-[#141519] border border-[#D4AF37]/25 text-[#F3E5AB] text-[11px] font-bold">
