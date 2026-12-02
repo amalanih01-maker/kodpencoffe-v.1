@@ -26,6 +26,8 @@ export interface Product {
   id: string;
   name: string;
   category: string;
+  addOnCategory?: 'Kopi' | 'Non-Kopi' | 'Makanan & Snack' | '';
+  outletIds?: string[];
   price: number;
   image: string;
   recipe: RecipeItem[];
@@ -45,6 +47,7 @@ export interface CartItem {
   productId: string;
   name: string;
   category?: string;
+  addOnCategory?: string;
   price: number;
   qty: number;
 }

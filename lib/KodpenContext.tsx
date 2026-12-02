@@ -313,7 +313,25 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       // 3. Fetch Products
       const { data: sbProducts } = await client.from('products').select('*');
       if (sbProducts !== null) {
-        setProducts(sbProducts);
+        setProducts(prev =>
+          sbProducts.map((p: any) => {
+            const localMatch = prev.find(lp => lp.id === p.id);
+            return {
+              id: p.id,
+              name: p.name,
+              category: p.category,
+              addOnCategory: p.add_on_category ?? localMatch?.addOnCategory ?? '',
+              outletIds:
+                Array.isArray(p.outlet_ids) && p.outlet_ids.length > 0
+                  ? p.outlet_ids
+                  : localMatch?.outletIds || ['ALL'],
+              price: Number(p.price) || 0,
+              image: p.image || '',
+              recipe: p.recipe || [],
+              active: p.active ?? true,
+            };
+          })
+        );
       }
 
       // 4. Fetch Ingredients
@@ -661,9 +679,28 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     setCart(prev => {
       const existing = prev.find(i => i.productId === product.id);
       if (existing) {
-        return prev.map(i => i.productId === product.id ? { ...i, qty: i.qty + 1, category: i.category || product.category } : i);
+        return prev.map(i =>
+          i.productId === product.id
+            ? {
+                ...i,
+                qty: i.qty + 1,
+                category: i.category || product.category,
+                addOnCategory: i.addOnCategory || product.addOnCategory,
+              }
+            : i
+        );
       }
-      return [...prev, { productId: product.id, name: product.name, category: product.category, price: product.price, qty: 1 }];
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          name: product.name,
+          category: product.category,
+          addOnCategory: product.addOnCategory,
+          price: product.price,
+          qty: 1,
+        },
+      ];
     });
     showToast(`Ditambahkan ke keranjang: ${product.name}`, 'info');
   };
@@ -991,27 +1028,53 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
   // Product Mutators
   const handleSaveProduct = async (data: any) => {
+    const cleanOutletIds: string[] =
+      Array.isArray(data.outletIds) && data.outletIds.length > 0
+        ? data.outletIds
+        : ['ALL'];
+    const cleanAddOnCat =
+      data.category === 'Add Ons' ? (data.addOnCategory || 'Kopi') : '';
+
     let updatedProducts: Product[];
     let nextStocks = stocks;
+    let savedProd: Product;
+
     if (data.id) {
-      updatedProducts = products.map(p => p.id === data.id ? { ...p, ...data } : p);
+      savedProd = {
+        id: data.id,
+        name: data.name,
+        category: data.category,
+        addOnCategory: cleanAddOnCat,
+        outletIds: cleanOutletIds,
+        price: Number(data.price) || 0,
+        image:
+          data.image ||
+          'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=400&q=80',
+        active: data.active ?? true,
+        recipe: data.recipe || [],
+      };
+      updatedProducts = products.map(p => (p.id === data.id ? savedProd : p));
     } else {
-      const newProduct: Product = {
+      savedProd = {
         id: `PRD_${Date.now()}`,
         name: data.name,
         category: data.category,
-        price: data.price,
-        image: data.image || 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=400&q=80',
+        addOnCategory: cleanAddOnCat,
+        outletIds: cleanOutletIds,
+        price: Number(data.price) || 0,
+        image:
+          data.image ||
+          'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=400&q=80',
         active: data.active ?? true,
-        recipe: data.recipe || []
+        recipe: data.recipe || [],
       };
-      updatedProducts = [newProduct, ...products];
+      updatedProducts = [savedProd, ...products];
 
       // Init stocks
       const newStocks = { ...stocks };
       outlets.forEach(o => {
         if (!newStocks[o.id]) newStocks[o.id] = {};
-        newStocks[o.id][newProduct.id] = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
+        newStocks[o.id][savedProd.id] = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
       });
       nextStocks = newStocks;
       setStocks(newStocks);
@@ -1021,24 +1084,33 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const client = getSupabaseClient();
     if (client) {
       try {
-        if (data.id) {
-          await client.from('products').update({
-            name: data.name,
-            category: data.category,
-            price: data.price,
-            image: data.image,
-            active: data.active,
-            recipe: data.recipe
-          }).eq('id', data.id);
-        } else {
-          const newProd = updatedProducts[0];
-          await client.from('products').insert(newProd);
+        const baseRow = {
+          id: savedProd.id,
+          name: savedProd.name,
+          category: savedProd.category,
+          price: savedProd.price,
+          image: savedProd.image,
+          active: savedProd.active,
+          recipe: savedProd.recipe,
+        };
+        const fullRow = {
+          ...baseRow,
+          outlet_ids: cleanOutletIds,
+          add_on_category: cleanAddOnCat || null,
+        };
+
+        let { error } = await client.from('products').upsert(fullRow, { onConflict: 'id' });
+        if (error && /column|schema cache/i.test(error.message || '')) {
+          await client.from('products').upsert(baseRow, { onConflict: 'id' });
+        }
+
+        if (!data.id) {
           for (const o of outlets) {
             const initialQty = Number(data[`initO${o.code.replace('O-', '')}`]) || 0;
             await client.from('product_stocks').upsert({
               outlet_id: o.id,
-              product_id: newProd.id,
-              stock: initialQty
+              product_id: savedProd.id,
+              stock: initialQty,
             });
           }
         }

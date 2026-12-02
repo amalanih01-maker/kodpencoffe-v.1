@@ -19,6 +19,9 @@ export function partitionReceiptItems(
   const baristaCore: any[] = [];
   const dapurCore: any[] = [];
   const addOns: any[] = [];
+  const autoBaristaAddOns: any[] = [];
+  const autoDapurAddOns: any[] = [];
+  const autoFallbackAddOns: any[] = [];
 
   for (const it of items) {
     const matchedProd = products.find(
@@ -28,6 +31,14 @@ export function partitionReceiptItems(
 
     if (cat.includes('add')) {
       addOns.push(it);
+      const subCat = String(it.addOnCategory || matchedProd?.addOnCategory || '').toLowerCase().trim();
+      if (subCat.includes('makanan') || subCat.includes('snack')) {
+        autoDapurAddOns.push(it);
+      } else if (subCat.includes('kopi')) {
+        autoBaristaAddOns.push(it);
+      } else {
+        autoFallbackAddOns.push(it);
+      }
     } else if (cat.includes('makanan') || cat.includes('snack')) {
       dapurCore.push(it);
     } else {
@@ -35,27 +46,46 @@ export function partitionReceiptItems(
     }
   }
 
-  let resolvedTarget: 'barista' | 'dapur' | 'both';
+  let resolvedTarget: 'barista' | 'dapur' | 'both' = 'both';
+  let baristaItems: any[];
+  let dapurItems: any[];
+
   if (addOnsTarget === 'auto') {
+    let fallbackToBarista = false;
+    let fallbackToDapur = false;
     if (baristaCore.length > 0 && dapurCore.length === 0) {
+      fallbackToBarista = true;
       resolvedTarget = 'barista';
     } else if (dapurCore.length > 0 && baristaCore.length === 0) {
+      fallbackToDapur = true;
       resolvedTarget = 'dapur';
     } else {
+      fallbackToBarista = true;
+      fallbackToDapur = true;
       resolvedTarget = 'both';
     }
+
+    baristaItems = [
+      ...baristaCore,
+      ...autoBaristaAddOns,
+      ...(fallbackToBarista ? autoFallbackAddOns : []),
+    ];
+    dapurItems = [
+      ...dapurCore,
+      ...autoDapurAddOns,
+      ...(fallbackToDapur ? autoFallbackAddOns : []),
+    ];
   } else {
     resolvedTarget = addOnsTarget;
+    baristaItems = [
+      ...baristaCore,
+      ...(addOnsTarget === 'barista' || addOnsTarget === 'both' ? addOns : []),
+    ];
+    dapurItems = [
+      ...dapurCore,
+      ...(addOnsTarget === 'dapur' || addOnsTarget === 'both' ? addOns : []),
+    ];
   }
-
-  const baristaItems = [
-    ...baristaCore,
-    ...(resolvedTarget === 'barista' || resolvedTarget === 'both' ? addOns : []),
-  ];
-  const dapurItems = [
-    ...dapurCore,
-    ...(resolvedTarget === 'dapur' || resolvedTarget === 'both' ? addOns : []),
-  ];
 
   const totalTickets = 1 + (baristaItems.length > 0 ? 1 : 0) + (dapurItems.length > 0 ? 1 : 0);
 

@@ -41,12 +41,17 @@ create table if not exists products (
     id text primary key default ('PRD_' || gen_random_uuid()),
     name text not null,
     category text not null,
+    add_on_category text,
+    outlet_ids jsonb default '["ALL"]'::jsonb,
     price numeric not null,
     image text,
     recipe jsonb default '[]'::jsonb,
     active boolean default true,
     created_at timestamp with time zone default now()
 );
+
+alter table products add column if not exists add_on_category text;
+alter table products add column if not exists outlet_ids jsonb default '["ALL"]'::jsonb;
 
 create table if not exists ingredients (
     id text primary key default ('ING_' || gen_random_uuid()),

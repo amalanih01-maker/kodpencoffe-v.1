@@ -9,18 +9,28 @@ import {
   X,
   Check,
   FlaskConical,
+  Store,
 } from 'lucide-react';
 import { useKodpen, formatRupiah } from '@/lib/KodpenContext';
 import { Product } from '@/lib/types';
 
 export default function KelolaBarangPage() {
-  const { products, ingredients, handleSaveProduct, handleDeleteProduct, showToast } =
-    useKodpen();
+  const {
+    products,
+    ingredients,
+    outlets,
+    activeOutletId,
+    handleSaveProduct,
+    handleDeleteProduct,
+    showToast,
+  } = useKodpen();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editProduct, setEditProduct] = useState<any>({
     name: '',
     category: 'Kopi',
+    addOnCategory: 'Kopi',
+    outletIds: ['ALL'],
     price: 20000,
     image: '',
     active: true,
@@ -30,10 +40,25 @@ export default function KelolaBarangPage() {
     initO3: 10,
   });
 
+  const isAllOutlets = activeOutletId === 'ALL';
+  const activeOutletObj = outlets.find(o => o.id === activeOutletId);
+
+  const displayedProducts = isAllOutlets
+    ? products
+    : products.filter(
+        p =>
+          !p.outletIds ||
+          p.outletIds.length === 0 ||
+          p.outletIds.includes('ALL') ||
+          p.outletIds.includes(activeOutletId)
+      );
+
   const handleOpenAdd = () => {
     setEditProduct({
       name: '',
       category: 'Kopi',
+      addOnCategory: 'Kopi',
+      outletIds: [isAllOutlets ? 'ALL' : activeOutletId],
       price: 20000,
       image: '',
       active: true,
@@ -54,6 +79,9 @@ export default function KelolaBarangPage() {
       id: prod.id,
       name: prod.name,
       category: normalizedCat,
+      addOnCategory: prod.addOnCategory || 'Kopi',
+      outletIds:
+        prod.outletIds && prod.outletIds.length > 0 ? prod.outletIds : ['ALL'],
       price: prod.price,
       image: prod.image,
       active: prod.active,
@@ -99,16 +127,30 @@ export default function KelolaBarangPage() {
     setEditProduct({ ...editProduct, recipe: updated });
   };
 
+  const getOutletBadgeText = (prod: Product) => {
+    if (!prod.outletIds || prod.outletIds.length === 0 || prod.outletIds.includes('ALL')) {
+      return 'Semua Outlet';
+    }
+    return prod.outletIds
+      .map(id => outlets.find(o => o.id === id)?.name || id)
+      .join(', ');
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       <div className="bg-white rounded-2xl border border-zinc-200 shadow-xs overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-zinc-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h3 className="font-bold text-zinc-900 text-base">
-              Katalog Master Produk & Resep
-            </h3>
-            <p className="text-xs text-zinc-500">
-              Kelola menu kopi, harga, foto, serta komposisi bahan baku (BOM)
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-zinc-900 text-base">
+                Katalog Master Produk & Resep
+              </h3>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                {isAllOutlets ? 'Semua Outlet' : activeOutletObj?.name || activeOutletId}
+              </span>
+            </div>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Kelola menu kopi, harga, outlet penempatan, serta komposisi bahan baku (BOM)
             </p>
           </div>
           <button
@@ -122,16 +164,16 @@ export default function KelolaBarangPage() {
         </div>
 
         {/* Content */}
-        {products.length === 0 ? (
+        {displayedProducts.length === 0 ? (
           <div className="p-16 text-center flex flex-col items-center justify-center">
             <div className="w-14 h-14 rounded-2xl bg-zinc-100 border border-zinc-200 text-zinc-500 flex items-center justify-center mb-4">
               <Package className="w-7 h-7" />
             </div>
             <h4 className="font-bold text-zinc-900 text-base mb-1">
-              Belum Ada Menu / Produk
+              Belum Ada Menu / Produk {isAllOutlets ? '' : `di ${activeOutletObj?.name}`}
             </h4>
             <p className="text-xs text-zinc-500 max-w-sm mb-5">
-              Katalog produk masih kosong. Klik tombol di bawah untuk menambahkan menu pertama Anda.
+              Klik tombol di bawah untuk menambahkan menu baru dan memilih outlet tampilnya.
             </p>
             <button
               type="button"
@@ -143,7 +185,7 @@ export default function KelolaBarangPage() {
           </div>
         ) : (
           <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-            {products.map(prod => (
+            {displayedProducts.map(prod => (
               <div
                 key={prod.id}
                 className="bg-white rounded-2xl border border-zinc-200 overflow-hidden flex flex-col justify-between shadow-2xs"
@@ -158,8 +200,10 @@ export default function KelolaBarangPage() {
                       alt={prod.name}
                       className="w-full h-full object-cover"
                     />
-                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-white/90 border border-zinc-200 text-zinc-800 text-[11px] font-bold">
-                      {prod.category}
+                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-white/95 border border-zinc-200 text-zinc-800 text-[11px] font-bold">
+                      {prod.category === 'Add Ons' && prod.addOnCategory
+                        ? `Add Ons • ${prod.addOnCategory}`
+                        : prod.category}
                     </span>
                     <span
                       className={`absolute top-3 right-3 px-2.5 py-1 rounded-md text-[11px] font-bold ${
@@ -169,6 +213,10 @@ export default function KelolaBarangPage() {
                       }`}
                     >
                       {prod.active ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                    <span className="absolute bottom-2.5 left-3 px-2 py-0.5 rounded-md bg-white/95 border border-zinc-200 text-zinc-700 text-[10px] font-semibold inline-flex items-center gap-1">
+                      <Store className="w-3 h-3 text-emerald-600" />
+                      {getOutletBadgeText(prod)}
                     </span>
                   </div>
 
@@ -303,6 +351,58 @@ export default function KelolaBarangPage() {
                 </div>
               </div>
 
+              {/* Kategori Add Ons -> muncul pilihan Kopi, Non-Kopi, Makanan & Snack */}
+              {editProduct.category === 'Add Ons' && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                  <label className="block text-xs font-semibold text-emerald-900">
+                    Kategori Add Ons (Tujuan Struk):
+                  </label>
+                  <select
+                    value={editProduct.addOnCategory || 'Kopi'}
+                    onChange={(e) =>
+                      setEditProduct({
+                        ...editProduct,
+                        addOnCategory: e.target.value,
+                      })
+                    }
+                    className="w-full text-xs px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-zinc-900 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  >
+                    <option value="Kopi">Kopi (Masuk Struk Barista)</option>
+                    <option value="Non-Kopi">Non-Kopi (Masuk Struk Barista)</option>
+                    <option value="Makanan & Snack">
+                      Makanan & Snack (Masuk Struk Dapur)
+                    </option>
+                  </select>
+                  <p className="text-[10px] text-emerald-700">
+                    Add Ons kategori Kopi / Non-Kopi otomatis cetak ke Barista; Makanan & Snack otomatis ke Dapur.
+                  </p>
+                </div>
+              )}
+
+              {/* Pilihan Outlet Tampil */}
+              <div>
+                <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                  Tampilkan di Outlet:
+                </label>
+                <select
+                  value={editProduct.outletIds?.[0] || 'ALL'}
+                  onChange={(e) =>
+                    setEditProduct({
+                      ...editProduct,
+                      outletIds: [e.target.value],
+                    })
+                  }
+                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                >
+                  <option value="ALL">Semua Outlet</option>
+                  {outlets.map(o => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} ({o.code}) — Khusus outlet ini saja
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-zinc-800 mb-1">
                   URL Foto Produk:
@@ -328,7 +428,7 @@ export default function KelolaBarangPage() {
                   <button
                     type="button"
                     onClick={handleAddRecipeItem}
-                    className="text-[11px] font-semibold text-zinc-900 hover:underline flex items-center gap-1"
+                    className="text-[11px] font-semibold text-emerald-700 hover:underline flex items-center gap-1"
                   >
                     <Plus className="w-3 h-3" /> Tambah Bahan
                   </button>

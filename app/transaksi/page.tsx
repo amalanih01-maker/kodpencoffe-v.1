@@ -71,13 +71,22 @@ export default function TransaksiPage() {
       : activeOutletId;
   const activeOutlet = outlets.find(o => o.id === posOutletId) || outlets[0];
 
-  const productCategories = products.map(p => p.category).filter(Boolean);
+  const outletProducts = products.filter(p => {
+    const matchesOutlet =
+      !p.outletIds ||
+      p.outletIds.length === 0 ||
+      p.outletIds.includes('ALL') ||
+      p.outletIds.includes(posOutletId);
+    return matchesOutlet && p.active;
+  });
+
+  const productCategories = outletProducts.map(p => p.category).filter(Boolean);
   const categories = ['Semua', ...Array.from(new Set(productCategories))];
 
-  const filteredProducts = products.filter(p => {
+  const filteredProducts = outletProducts.filter(p => {
     const matchesCat = categoryFilter === 'Semua' || p.category === categoryFilter;
     const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCat && matchesSearch && p.active;
+    return matchesCat && matchesSearch;
   });
 
   const outletStocks = stocks[posOutletId] || {};
@@ -409,18 +418,18 @@ export default function TransaksiPage() {
         </div>
       </main>
 
-      {/* CHECKOUT MODAL */}
+      {/* CHECKOUT MODAL (COMPACT) */}
       {isCheckoutOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-zinc-200 space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-100">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-4 shadow-xl border border-zinc-200 space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-zinc-100">
               <div>
-                <h3 className="font-bold text-zinc-900 text-base">Pembayaran Kasir</h3>
-                <p className="text-xs text-zinc-500">
-                  Total Tagihan:{' '}
+                <h3 className="font-bold text-zinc-900 text-sm">Pembayaran Kasir</h3>
+                <p className="text-[11px] text-zinc-500">
+                  Tagihan:{' '}
                   <strong className="text-emerald-700">{formatRupiah(finalTotal)}</strong>
                   {safeDiscount > 0 && (
-                    <span className="ml-1 text-[11px] line-through text-zinc-400">
+                    <span className="ml-1 text-[10px] line-through text-zinc-400">
                       {formatRupiah(cartTotal)}
                     </span>
                   )}
@@ -433,11 +442,11 @@ export default function TransaksiPage() {
                 onClick={() => setIsCheckoutOpen(false)}
                 className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 transition"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               {[
                 { id: 'Tunai', label: 'Tunai', icon: Banknote },
                 { id: 'QRIS', label: 'QRIS', icon: QrCode },
@@ -449,13 +458,13 @@ export default function TransaksiPage() {
                     key={m.id}
                     type="button"
                     onClick={() => setPaymentMethod(m.id as any)}
-                    className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 transition ${
+                    className={`py-2 px-3 rounded-xl border flex items-center justify-center gap-1.5 transition ${
                       active
                         ? 'border-emerald-600 bg-emerald-600 text-white font-bold shadow-xs'
                         : 'border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 font-medium'
                     }`}
                   >
-                    <Icon className="w-5 h-5" />
+                    <Icon className="w-4 h-4" />
                     <span className="text-xs">{m.label}</span>
                   </button>
                 );
@@ -463,13 +472,13 @@ export default function TransaksiPage() {
             </div>
 
             {/* Input Potongan Harga Manual */}
-            <div className="p-3.5 rounded-xl bg-zinc-50 border border-zinc-200 space-y-2">
-              <div className="flex items-center justify-between text-xs">
+            <div className="p-2.5 rounded-xl bg-zinc-50 border border-zinc-200 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
                 <span className="text-zinc-500 font-medium">Subtotal Pesanan:</span>
                 <span className="font-semibold text-zinc-800">{formatRupiah(cartTotal)}</span>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-zinc-800 mb-1">
+                <label className="block text-[11px] font-semibold text-zinc-800 mb-1">
                   Potongan Harga / Diskon (Rp):
                 </label>
                 <input
@@ -479,41 +488,41 @@ export default function TransaksiPage() {
                   value={discountAmount || ''}
                   onChange={(e) => handleDiscountChange(Number(e.target.value) || 0)}
                   placeholder="0 (Masukkan nominal potongan)"
-                  className="w-full px-3.5 py-2 text-xs font-bold rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  className="w-full px-3 py-1.5 text-xs font-bold rounded-lg bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
-              <div className="flex items-center justify-between pt-2 border-t border-zinc-200 text-xs font-bold">
+              <div className="flex items-center justify-between pt-1.5 border-t border-zinc-200 text-[11px] font-bold">
                 <span className="text-zinc-800">Total Setelah Potongan:</span>
-                <span className="text-emerald-700 text-sm font-black">{formatRupiah(finalTotal)}</span>
+                <span className="text-emerald-700 text-xs font-black">{formatRupiah(finalTotal)}</span>
               </div>
             </div>
 
             {paymentMethod === 'Tunai' && (
-              <div className="space-y-3 bg-zinc-50 p-4 rounded-xl border border-zinc-200">
-                <label className="block text-xs font-semibold text-zinc-800">
+              <div className="space-y-2 bg-zinc-50 p-3 rounded-xl border border-zinc-200">
+                <label className="block text-[11px] font-semibold text-zinc-800">
                   Nominal Uang Diterima:
                 </label>
                 <input
                   type="number"
                   value={cashReceived || ''}
                   onChange={(e) => setCashReceived(Number(e.target.value) || 0)}
-                  className="w-full px-3.5 py-2.5 text-sm font-bold rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                  className="w-full px-3 py-1.5 text-xs font-bold rounded-lg bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
                 />
 
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1">
                   {[finalTotal, 20000, 50000, 100000].map((amt, idx) => (
                     <button
                       key={idx}
                       type="button"
                       onClick={() => setCashReceived(amt)}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-zinc-200 text-zinc-700 font-semibold text-[11px] hover:bg-emerald-600 hover:text-white transition"
+                      className="px-2 py-0.5 rounded-md bg-white border border-zinc-200 text-zinc-700 font-semibold text-[10px] hover:bg-emerald-600 hover:text-white transition"
                     >
                       {idx === 0 ? 'Uang Pas' : formatRupiah(amt)}
                     </button>
                   ))}
                 </div>
 
-                <div className="flex justify-between pt-2 border-t border-zinc-200 text-xs font-bold">
+                <div className="flex justify-between pt-1.5 border-t border-zinc-200 text-[11px] font-bold">
                   <span className="text-zinc-500">Kembalian:</span>
                   <span className={change >= 0 ? 'text-emerald-700' : 'text-rose-600'}>
                     {formatRupiah(change)}
@@ -522,11 +531,11 @@ export default function TransaksiPage() {
               </div>
             )}
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setIsCheckoutOpen(false)}
-                className="flex-1 py-2.5 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-700 font-semibold text-xs transition"
+                className="flex-1 py-2 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-700 font-semibold text-xs transition"
               >
                 Batal
               </button>
@@ -536,7 +545,7 @@ export default function TransaksiPage() {
                   isProcessing || (paymentMethod === 'Tunai' && cashReceived < finalTotal)
                 }
                 onClick={handleExecuteCheckout}
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50"
+                className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50"
               >
                 <span>{isProcessing ? 'Memproses...' : 'Selesaikan Transaksi'}</span>
               </button>
