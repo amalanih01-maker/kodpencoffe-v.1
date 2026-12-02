@@ -111,6 +111,7 @@ interface KodpenContextType {
   ) => Promise<void>;
   handleSetIngredientStock: (outletId: string, ingredientId: string, newStock: number, note?: string) => Promise<void>;
   handleDeleteIngredientExpense: (id: string) => Promise<void>;
+  fetchExpenseReceiptImage: (expenseId: string) => Promise<string | null>;
   handleSaveUser: (data: any) => Promise<void>;
   handleToggleUserStatus: (u: UserType) => Promise<void>;
   handleDeleteUser: (id: string) => Promise<void>;
@@ -244,6 +245,92 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Lightweight Realtime DELETE-only listener (0 polling, minimal usage: removes deleted DB rows live)
+  useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client || !isSupabaseConnected) return;
+
+    const channel = client
+      .channel('kodpen-db-deletes')
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'transactions' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setTransactions(prev => {
+          const next = prev.filter(tx => tx.id !== deletedId);
+          saveStateLocally({ transactions: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'ingredient_expenses' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setIngredientExpenses(prev => {
+          const next = prev.filter(ex => ex.id !== deletedId);
+          saveStateLocally({ ingredientExpenses: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'products' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setProducts(prev => {
+          const next = prev.filter(p => p.id !== deletedId);
+          saveStateLocally({ products: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'ingredients' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setIngredients(prev => {
+          const next = prev.filter(i => i.id !== deletedId);
+          saveStateLocally({ ingredients: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'outlets' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setOutlets(prev => {
+          const next = prev.filter(o => o.id !== deletedId);
+          saveStateLocally({ outlets: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'app_users' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setUsers(prev => {
+          const next = prev.filter(u => u.id !== deletedId);
+          saveStateLocally({ users: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'draft_orders' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setDraftOrders(prev => {
+          const next = prev.filter(d => d.id !== deletedId);
+          saveStateLocally({ draftOrders: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'ingredient_categories' }, (payload: any) => {
+        const deletedName = payload?.old?.name;
+        if (!deletedName) return;
+        setIngredientCategories(prev => {
+          const next = prev.filter(c => c !== deletedName);
+          saveStateLocally({ ingredientCategories: next });
+          return next;
+        });
+      })
+      .subscribe();
+
+    return () => {
+      client.removeChannel(channel);
+    };
+  }, [isSupabaseConnected]);
+
   // Persist State Locally
   const saveStateLocally = (overrides?: Partial<{
     outlets: Outlet[];
@@ -281,7 +368,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Sync from Supabase
+  // Sync from Supabase (Lightweight parallel queries & DB as source of truth)
   const syncFromSupabase = async (showNotify: boolean = true) => {
     const client = getSupabaseClient();
     if (!client) {
@@ -292,9 +379,55 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
     setIsSyncing(true);
     try {
-      // 1. Fetch Outlets
-      const { data: sbOutlets } = await client.from('outlets').select('*').order('id', { ascending: true });
-      if (sbOutlets && sbOutlets.length > 0) {
+      // Fetch core tables in parallel (lightweight column selects & limits)
+      const [
+        { data: sbOutlets, error: outletErr },
+        { data: sbUsers, error: userErr },
+        { data: sbProducts, error: prodErr },
+        { data: sbIngredients, error: ingErr },
+        { data: sbProdStocks, error: prodStockErr },
+        { data: sbIngStocks, error: ingStockErr },
+        { data: sbLogs, error: logErr },
+        { data: sbTxs, error: txErr },
+        { data: sbDrafts, error: draftErr },
+        { data: sbCategories, error: catErr }
+      ] = await Promise.all([
+        client.from('outlets').select('id, code, name, address').order('id', { ascending: true }),
+        client.from('app_users').select('id, name, username, password, role, outlet_id, active'),
+        client.from('products').select('*'),
+        client.from('ingredients').select('id, name, category, unit, min_stock'),
+        client.from('product_stocks').select('outlet_id, product_id, stock'),
+        client.from('ingredient_stocks').select('outlet_id, ingredient_id, stock'),
+        client.from('ingredient_mutation_logs').select('id, outlet_id, ingredient_id, ingredient_name, type, delta, note, created_at').order('created_at', { ascending: false }).limit(100),
+        client.from('transactions').select('*').order('created_at', { ascending: false }).limit(150),
+        client.from('draft_orders').select('*').order('created_at', { ascending: false }).limit(100),
+        client.from('ingredient_categories').select('name').order('name', { ascending: true })
+      ]);
+
+      // Fetch ingredient_expenses WITHOUT heavy receipt_image base64 blob
+      let sbExpenses: any[] | null = null;
+      let expErr: any = null;
+      const expRes = await client
+        .from('ingredient_expenses')
+        .select('id, outlet_id, ingredient_id, ingredient_name, qty_note, amount, has_receipt, created_by, note, created_at')
+        .order('created_at', { ascending: false })
+        .limit(150);
+      if (expRes.error && /column|schema cache/i.test(expRes.error.message || '')) {
+        const fallbackExp = await client
+          .from('ingredient_expenses')
+          .select('id, outlet_id, ingredient_id, ingredient_name, qty_note, amount, created_by, note, created_at')
+          .order('created_at', { ascending: false })
+          .limit(150);
+        sbExpenses = fallbackExp.data;
+        expErr = fallbackExp.error;
+      } else {
+        sbExpenses = expRes.data;
+        expErr = expRes.error;
+      }
+
+      const localPatch: any = {};
+
+      if (!outletErr && sbOutlets && sbOutlets.length > 0) {
         const mappedOutlets: Outlet[] = sbOutlets.map((o: any) => ({
           id: o.id,
           code: o.code || o.id,
@@ -302,73 +435,62 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           address: o.address || ''
         }));
         setOutlets(mappedOutlets);
+        localPatch.outlets = mappedOutlets;
       }
 
-      // 2. Fetch Users
-      const { data: sbUsers } = await client.from('app_users').select('*');
-      if (sbUsers && sbUsers.length > 0) {
+      if (!userErr && sbUsers !== null) {
         setUsers(sbUsers);
+        localPatch.users = sbUsers;
       }
 
-      // 3. Fetch Products
-      const { data: sbProducts } = await client.from('products').select('*');
-      if (sbProducts !== null) {
-        setProducts(prev =>
-          sbProducts.map((p: any) => {
-            const localMatch = prev.find(lp => lp.id === p.id);
-            return {
-              id: p.id,
-              name: p.name,
-              category: p.category,
-              addOnCategory: p.add_on_category ?? localMatch?.addOnCategory ?? '',
-              outletIds:
-                Array.isArray(p.outlet_ids) && p.outlet_ids.length > 0
-                  ? p.outlet_ids
-                  : localMatch?.outletIds || ['ALL'],
-              price: Number(p.price) || 0,
-              image: p.image || '',
-              recipe: p.recipe || [],
-              active: p.active ?? true,
-            };
-          })
-        );
+      if (!prodErr && sbProducts !== null) {
+        const mappedProducts: Product[] = sbProducts.map((p: any) => {
+          const localMatch = products.find(lp => lp.id === p.id);
+          return {
+            id: p.id,
+            name: p.name,
+            category: p.category,
+            addOnCategory: p.add_on_category ?? localMatch?.addOnCategory ?? '',
+            outletIds:
+              Array.isArray(p.outlet_ids) && p.outlet_ids.length > 0
+                ? p.outlet_ids
+                : localMatch?.outletIds || ['ALL'],
+            price: Number(p.price) || 0,
+            image: p.image || '',
+            recipe: p.recipe || [],
+            active: p.active ?? true,
+          };
+        });
+        setProducts(mappedProducts);
+        localPatch.products = mappedProducts;
       }
 
-      // 4. Fetch Ingredients
-      const { data: sbIngredients } = await client.from('ingredients').select('*');
-      if (sbIngredients !== null) {
+      if (!ingErr && sbIngredients !== null) {
         setIngredients(sbIngredients);
+        localPatch.ingredients = sbIngredients;
       }
 
-      // 5. Fetch Product Stocks
-      const { data: sbProdStocks } = await client.from('product_stocks').select('*');
-      if (sbProdStocks && sbProdStocks.length > 0) {
-        const mappedStocks: Record<string, Record<string, number>> = {
-          OUTLET_1: {}, OUTLET_2: {}, OUTLET_3: {}
-        };
+      if (!prodStockErr && sbProdStocks !== null) {
+        const mappedStocks: Record<string, Record<string, number>> = {};
         sbProdStocks.forEach((item: any) => {
           if (!mappedStocks[item.outlet_id]) mappedStocks[item.outlet_id] = {};
           mappedStocks[item.outlet_id][item.product_id] = Number(item.stock) || 0;
         });
         setStocks(mappedStocks);
+        localPatch.stocks = mappedStocks;
       }
 
-      // 6. Fetch Ingredient Stocks
-      const { data: sbIngStocks } = await client.from('ingredient_stocks').select('*');
-      if (sbIngStocks && sbIngStocks.length > 0) {
-        const mappedIngStocks: Record<string, Record<string, number>> = {
-          OUTLET_1: {}, OUTLET_2: {}, OUTLET_3: {}
-        };
+      if (!ingStockErr && sbIngStocks !== null) {
+        const mappedIngStocks: Record<string, Record<string, number>> = {};
         sbIngStocks.forEach((item: any) => {
           if (!mappedIngStocks[item.outlet_id]) mappedIngStocks[item.outlet_id] = {};
           mappedIngStocks[item.outlet_id][item.ingredient_id] = Number(item.stock) || 0;
         });
         setIngredientStocks(mappedIngStocks);
+        localPatch.ingredientStocks = mappedIngStocks;
       }
 
-      // 7. Fetch Mutation Logs
-      const { data: sbLogs } = await client.from('ingredient_mutation_logs').select('*').order('created_at', { ascending: false }).limit(100);
-      if (sbLogs && sbLogs.length > 0) {
+      if (!logErr && sbLogs !== null) {
         const mappedLogs: IngredientLog[] = sbLogs.map((l: any) => ({
           id: l.id,
           outletId: l.outlet_id,
@@ -380,26 +502,32 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           note: l.note || ''
         }));
         setIngredientLogs(mappedLogs);
+        localPatch.ingredientLogs = mappedLogs;
       }
 
-      // 8. Fetch Transactions & Items
-      const [{ data: sbTxs }, { data: sbTxItems }] = await Promise.all([
-        client.from('transactions').select('*').order('created_at', { ascending: false }),
-        client.from('transaction_items').select('*')
-      ]);
+      // Only query transaction_items if any fetched transaction lacks inline JSONB items (saves egress!)
+      if (!txErr && sbTxs !== null) {
+        const missingItemTxIds = sbTxs
+          .filter((t: any) => !t.items || !Array.isArray(t.items) || t.items.length === 0)
+          .map((t: any) => t.id);
 
-      if (sbTxs && sbTxs.length > 0) {
         const itemsByTx: Record<string, CartItem[]> = {};
-        if (sbTxItems) {
-          sbTxItems.forEach((it: any) => {
-            if (!itemsByTx[it.transaction_id]) itemsByTx[it.transaction_id] = [];
-            itemsByTx[it.transaction_id].push({
-              productId: it.product_id || '',
-              name: it.product_name || 'Produk',
-              price: Number(it.price) || 0,
-              qty: Number(it.qty) || 1
+        if (missingItemTxIds.length > 0) {
+          const { data: sbTxItems } = await client
+            .from('transaction_items')
+            .select('transaction_id, product_id, product_name, price, qty')
+            .in('transaction_id', missingItemTxIds);
+          if (sbTxItems) {
+            sbTxItems.forEach((it: any) => {
+              if (!itemsByTx[it.transaction_id]) itemsByTx[it.transaction_id] = [];
+              itemsByTx[it.transaction_id].push({
+                productId: it.product_id || '',
+                name: it.product_name || 'Produk',
+                price: Number(it.price) || 0,
+                qty: Number(it.qty) || 1
+              });
             });
-          });
+          }
         }
 
         const mappedTxs: Transaction[] = sbTxs.map((t: any) => ({
@@ -422,60 +550,53 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           timestamp: t.created_at
         }));
 
-        setTransactions(prev => {
-          const cloudIds = new Set(mappedTxs.map(tx => tx.id));
-          const unsyncedLocal = prev.filter(tx => !cloudIds.has(tx.id));
-          return [...mappedTxs, ...unsyncedLocal];
-        });
+        // DB is source of truth: rows deleted in DB disappear in web & localStorage
+        setTransactions(mappedTxs);
+        localPatch.transactions = mappedTxs;
       }
 
-      // 9. Fetch Draft Orders (if table exists)
-      try {
-        const { data: sbDrafts, error: draftErr } = await client
-          .from('draft_orders')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (!draftErr && sbDrafts) {
-          const mappedDrafts: DraftOrder[] = sbDrafts.map((d: any) => ({
-            id: d.id,
-            outletId: d.outlet_id,
-            customerName: d.customer_name,
-            tableNumber: d.table_number,
-            items: d.items || [],
-            total: Number(d.total) || 0,
-            createdAt: d.created_at
-          }));
-          setDraftOrders(mappedDrafts);
-        }
-      } catch (e) {}
+      if (!draftErr && sbDrafts !== null) {
+        const mappedDrafts: DraftOrder[] = sbDrafts.map((d: any) => ({
+          id: d.id,
+          outletId: d.outlet_id,
+          customerName: d.customer_name,
+          tableNumber: d.table_number,
+          items: d.items || [],
+          total: Number(d.total) || 0,
+          createdAt: d.created_at
+        }));
+        setDraftOrders(mappedDrafts);
+        localPatch.draftOrders = mappedDrafts;
+      }
 
-      // 10. Fetch Ingredient Purchase Expenses (if table exists)
-      try {
-        const { data: sbExpenses, error: expErr } = await client
-          .from('ingredient_expenses')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (!expErr && sbExpenses) {
-          const mappedExp: IngredientExpense[] = sbExpenses.map((ex: any) => ({
+      if (!catErr && sbCategories && sbCategories.length > 0) {
+        const mappedCats = sbCategories.map((c: any) => c.name).filter(Boolean);
+        setIngredientCategories(mappedCats);
+        localPatch.ingredientCategories = mappedCats;
+      }
+
+      if (!expErr && sbExpenses !== null) {
+        const mappedExp: IngredientExpense[] = sbExpenses.map((ex: any) => {
+          const cached = ingredientExpenses.find(prevEx => prevEx.id === ex.id);
+          return {
             id: ex.id,
             outletId: ex.outlet_id || 'OUTLET_1',
             ingredientId: ex.ingredient_id || undefined,
             ingredientName: ex.ingredient_name || 'Bahan Baku',
             qtyNote: ex.qty_note || '',
             amount: Number(ex.amount) || 0,
-            receiptImage: ex.receipt_image || '',
+            receiptImage: cached?.receiptImage || '',
+            hasReceipt: Boolean(ex.has_receipt ?? cached?.hasReceipt ?? cached?.receiptImage),
             createdBy: ex.created_by || 'Admin',
             note: ex.note || '',
             timestamp: ex.created_at || new Date().toISOString()
-          }));
-          setIngredientExpenses(prev => {
-            const cloudIds = new Set(mappedExp.map(x => x.id));
-            const unsyncedLocal = prev.filter(x => !cloudIds.has(x.id));
-            return [...mappedExp, ...unsyncedLocal];
-          });
-        }
-      } catch (e) {}
+          };
+        });
+        setIngredientExpenses(mappedExp);
+        localPatch.ingredientExpenses = mappedExp;
+      }
 
+      saveStateLocally(localPatch);
       setIsSupabaseConnected(true);
       if (showNotify) showToast('Database Supabase berhasil disinkronkan!', 'success');
     } catch (err: any) {
@@ -575,7 +696,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     return { ok: true };
   };
 
-  // Sync Local Master Data & Transactions to Supabase
+  // Sync Local Master Data & Transactions to Supabase (Batch Upsert Backup)
   const syncLocalTransactionsToSupabase = async () => {
     const client = getSupabaseClient();
     if (!client) {
@@ -586,42 +707,76 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
     setIsSyncing(true);
     try {
-      // 1. Ensure master users, products, ingredients & stocks exist in Supabase first
-      for (const u of users) {
-        await client.from('app_users').upsert({
-          id: u.id,
-          name: u.name,
-          username: u.username,
-          password: u.password || 'admin123',
-          role: u.role,
-          outlet_id: u.outlet_id,
-          active: u.active
-        }, { onConflict: 'id' });
-      }
+      await Promise.all([
+        outlets.length > 0
+          ? client.from('outlets').upsert(
+              outlets.map(o => ({ id: o.id, code: o.code, name: o.name, address: o.address })),
+              { onConflict: 'id' }
+            )
+          : Promise.resolve(),
+        ingredientCategories.length > 0
+          ? client.from('ingredient_categories').upsert(
+              ingredientCategories.map(name => ({ name })),
+              { onConflict: 'name' }
+            )
+          : Promise.resolve(),
+        users.length > 0
+          ? client.from('app_users').upsert(
+              users.map(u => ({
+                id: u.id,
+                name: u.name,
+                username: u.username,
+                password: u.password || 'admin123',
+                role: u.role,
+                outlet_id: u.outlet_id,
+                active: u.active
+              })),
+              { onConflict: 'id' }
+            )
+          : Promise.resolve(),
+        ingredients.length > 0
+          ? client.from('ingredients').upsert(
+              ingredients.map(ing => ({
+                id: ing.id,
+                name: ing.name,
+                category: ing.category,
+                unit: ing.unit,
+                min_stock: ing.min_stock ?? ing.minStock ?? 0
+              })),
+              { onConflict: 'id' }
+            )
+          : Promise.resolve()
+      ]);
 
-      for (const p of products) {
-        await client.from('products').upsert({
+      if (products.length > 0) {
+        const prodRows = products.map(p => ({
           id: p.id,
           name: p.name,
           category: p.category,
+          add_on_category: p.addOnCategory || null,
+          outlet_ids: p.outletIds || ['ALL'],
           price: p.price,
           image: p.image,
           recipe: p.recipe || [],
           active: p.active
-        }, { onConflict: 'id' });
+        }));
+        const { error: prodErr } = await client.from('products').upsert(prodRows, { onConflict: 'id' });
+        if (prodErr && /column|schema cache/i.test(prodErr.message || '')) {
+          await client.from('products').upsert(
+            products.map(p => ({
+              id: p.id,
+              name: p.name,
+              category: p.category,
+              price: p.price,
+              image: p.image,
+              recipe: p.recipe || [],
+              active: p.active
+            })),
+            { onConflict: 'id' }
+          );
+        }
       }
 
-      for (const ing of ingredients) {
-        await client.from('ingredients').upsert({
-          id: ing.id,
-          name: ing.name,
-          category: ing.category,
-          unit: ing.unit,
-          min_stock: ing.min_stock ?? ing.minStock ?? 0
-        }, { onConflict: 'id' });
-      }
-
-      // 2. Sync all local transactions & items
       let syncedCount = 0;
       let failCount = 0;
       let lastError = '';
@@ -656,7 +811,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       if (failCount > 0) {
         showToast(`Gagal sinkron ${failCount} transaksi: ${lastError}. Jalankan ulang supabase_schema.sql di SQL Editor!`, 'error');
       } else {
-        showToast(`Berhasil menyinkronkan ${syncedCount} transaksi ke Supabase Cloud!`, 'success');
+        showToast(`Backup selesai! ${syncedCount} transaksi & seluruh menu tersimpan di Supabase.`, 'success');
       }
       await syncFromSupabase(false);
     } catch (err: any) {
@@ -1147,6 +1302,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     receiptImage?: string;
     note?: string;
   }): Promise<IngredientExpense[]> => {
+    const hasReceiptFlag = Boolean(params.receiptImage);
     const newExp: IngredientExpense = {
       id: `EXP-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       outletId: params.outletId || 'OUTLET_1',
@@ -1155,6 +1311,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       qtyNote: params.qtyNote,
       amount: Number(params.amount) || 0,
       receiptImage: params.receiptImage || '',
+      hasReceipt: hasReceiptFlag,
       createdBy: currentUser?.name || 'Admin',
       note: params.note || 'Pembelian Bahan Baku',
       timestamp: new Date().toISOString()
@@ -1166,7 +1323,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const client = getSupabaseClient();
     if (client) {
       try {
-        await client.from('ingredient_expenses').insert({
+        const baseExpRow = {
           id: newExp.id,
           outlet_id: newExp.outletId,
           ingredient_id: newExp.ingredientId || null,
@@ -1177,11 +1334,42 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           created_by: newExp.createdBy,
           note: newExp.note || '',
           created_at: newExp.timestamp
+        };
+        const { error } = await client.from('ingredient_expenses').insert({
+          ...baseExpRow,
+          has_receipt: hasReceiptFlag
         });
+        if (error && /column|schema cache/i.test(error.message || '')) {
+          await client.from('ingredient_expenses').insert(baseExpRow);
+        }
       } catch (e) {}
     }
 
     return updatedExpenses;
+  };
+
+  const fetchExpenseReceiptImage = async (expenseId: string): Promise<string | null> => {
+    const cached = ingredientExpenses.find(e => e.id === expenseId);
+    if (cached?.receiptImage) return cached.receiptImage;
+
+    const client = getSupabaseClient();
+    if (!client) return null;
+    try {
+      const { data } = await client
+        .from('ingredient_expenses')
+        .select('receipt_image')
+        .eq('id', expenseId)
+        .single();
+      const img = data?.receipt_image || null;
+      if (img) {
+        setIngredientExpenses(prev =>
+          prev.map(e => (e.id === expenseId ? { ...e, receiptImage: img, hasReceipt: true } : e))
+        );
+      }
+      return img;
+    } catch {
+      return null;
+    }
   };
 
   const handleDeleteIngredientExpense = async (id: string) => {
@@ -1743,7 +1931,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast(`Outlet "${cleanName}" berhasil disimpan!`, 'success');
   };
 
-  const handleAddIngredientCategory = (cat: string) => {
+  const handleAddIngredientCategory = async (cat: string) => {
     const clean = cat.trim();
     if (!clean) {
       showToast('Nama kategori tidak boleh kosong!', 'warning');
@@ -1756,13 +1944,29 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const next = [...ingredientCategories, clean];
     setIngredientCategories(next);
     saveStateLocally({ ingredientCategories: next });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_categories').upsert({ name: clean }, { onConflict: 'name' });
+      } catch (e) {}
+    }
+
     showToast(`Kategori "${clean}" berhasil ditambahkan!`, 'success');
   };
 
-  const handleDeleteIngredientCategory = (cat: string) => {
+  const handleDeleteIngredientCategory = async (cat: string) => {
     const next = ingredientCategories.filter(c => c !== cat);
     setIngredientCategories(next);
     saveStateLocally({ ingredientCategories: next });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('ingredient_categories').delete().eq('name', cat);
+      } catch (e) {}
+    }
+
     showToast(`Kategori "${cat}" dihapus.`, 'info');
   };
 
@@ -1822,6 +2026,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleAdjustIngredientStock,
         handleSetIngredientStock,
         handleDeleteIngredientExpense,
+        fetchExpenseReceiptImage,
         handleSaveUser,
         handleToggleUserStatus,
         handleDeleteUser,

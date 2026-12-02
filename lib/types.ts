@@ -104,6 +104,7 @@ export interface IngredientExpense {
   qtyNote: string;
   amount: number;
   receiptImage?: string;
+  hasReceipt?: boolean;
   createdBy: string;
   note?: string;
   timestamp: string;

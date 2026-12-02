@@ -10,9 +10,11 @@ import {
   Check,
   FlaskConical,
   Store,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useKodpen, formatRupiah } from '@/lib/KodpenContext';
 import { Product } from '@/lib/types';
+import { compressImageFile } from '@/lib/imageUtils';
 
 export default function KelolaBarangPage() {
   const {
@@ -125,6 +127,17 @@ export default function KelolaBarangPage() {
     const updated = [...(editProduct.recipe || [])];
     updated.splice(index, 1);
     setEditProduct({ ...editProduct, recipe: updated });
+  };
+
+  const handleUploadProductImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 420, 0.65);
+      setEditProduct((prev: any) => ({ ...prev, image: compressed }));
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal memproses foto produk!', 'error');
+    }
   };
 
   const getOutletBadgeText = (prod: Product) => {
@@ -405,17 +418,36 @@ export default function KelolaBarangPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-zinc-800 mb-1">
-                  URL Foto Produk:
+                  Foto Produk:
                 </label>
-                <input
-                  type="text"
-                  value={editProduct.image}
-                  onChange={(e) =>
-                    setEditProduct({ ...editProduct, image: e.target.value })
-                  }
-                  placeholder="https://images.unsplash.com/photo-..."
-                  className="w-full text-xs px-3.5 py-2.5 rounded-xl bg-white border border-zinc-200 text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-                />
+                <label className="flex items-center justify-center gap-2 w-full px-3.5 py-2.5 rounded-xl border border-dashed border-zinc-300 bg-zinc-50 hover:bg-emerald-50/60 hover:border-emerald-300 text-zinc-600 text-xs font-medium cursor-pointer transition">
+                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  <span>
+                    {editProduct.image ? 'Ganti Foto Produk' : 'Upload Foto Produk'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleUploadProductImage}
+                    className="hidden"
+                  />
+                </label>
+                {editProduct.image && (
+                  <div className="mt-2 relative inline-block">
+                    <img
+                      src={editProduct.image}
+                      alt="Preview Produk"
+                      className="h-24 w-24 rounded-xl border border-zinc-200 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditProduct({ ...editProduct, image: '' })}
+                      className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Recipe Ingredients BOM */}

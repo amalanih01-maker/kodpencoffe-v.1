@@ -53,6 +53,19 @@ create table if not exists products (
 alter table products add column if not exists add_on_category text;
 alter table products add column if not exists outlet_ids jsonb default '["ALL"]'::jsonb;
 
+create table if not exists ingredient_categories (
+    name text primary key,
+    created_at timestamp with time zone default now()
+);
+
+insert into ingredient_categories (name) values
+('Kopi'),
+('Susu & Dairy'),
+('Pemanis & Sirup'),
+('Bubuk & Perasa'),
+('Kemasan')
+on conflict (name) do nothing;
+
 create table if not exists ingredients (
     id text primary key default ('ING_' || gen_random_uuid()),
     name text not null,
@@ -140,10 +153,13 @@ create table if not exists ingredient_expenses (
     qty_note text,
     amount numeric not null default 0,
     receipt_image text,
+    has_receipt boolean default false,
     created_by text,
     note text,
     created_at timestamp with time zone default now()
 );
+
+alter table ingredient_expenses add column if not exists has_receipt boolean default false;
 
 -- 5. Hapus Foreign Key Constraints Lama agar Insert Transaksi & Item Tidak Pernah Ditolak
 do $$
@@ -275,6 +291,7 @@ alter table ingredient_stocks disable row level security;
 alter table transactions disable row level security;
 alter table transaction_items disable row level security;
 alter table ingredient_mutation_logs disable row level security;
+alter table ingredient_categories disable row level security;
 alter table ingredient_expenses disable row level security;
 alter table draft_orders disable row level security;
 
@@ -310,5 +327,8 @@ begin
   end if;
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredient_expenses') then
     alter publication supabase_realtime add table ingredient_expenses;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredient_categories') then
+    alter publication supabase_realtime add table ingredient_categories;
   end if;
 end $$;

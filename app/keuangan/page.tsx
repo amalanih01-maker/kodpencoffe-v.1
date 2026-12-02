@@ -89,8 +89,35 @@ export default function KeuanganPage() {
     transactions,
     ingredientExpenses,
     handleDeleteIngredientExpense,
+    fetchExpenseReceiptImage,
     setActiveReceiptTx,
   } = useKodpen();
+
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
+
+  const handleOpenReceiptPhoto = async (exp: any) => {
+    if (exp.receiptImage) {
+      setPreviewImage({
+        src: exp.receiptImage,
+        title: `Struk Pembelian • ${exp.ingredientName}`,
+        subtitle: `${formatDateTime(exp.timestamp)} • ${formatRupiah(exp.amount)}`,
+      });
+      return;
+    }
+    setLoadingReceiptId(exp.id);
+    try {
+      const src = await fetchExpenseReceiptImage(exp.id);
+      if (src) {
+        setPreviewImage({
+          src,
+          title: `Struk Pembelian • ${exp.ingredientName}`,
+          subtitle: `${formatDateTime(exp.timestamp)} • ${formatRupiah(exp.amount)}`,
+        });
+      }
+    } finally {
+      setLoadingReceiptId(null);
+    }
+  };
 
   const now = new Date();
   const [periodMode, setPeriodMode] = useState<PeriodMode>('day');
@@ -391,20 +418,15 @@ export default function KeuanganPage() {
                           <p className="text-[10px] text-zinc-400">{exp.createdBy}</p>
                         </td>
                         <td className="py-3 px-4 text-center">
-                          {exp.receiptImage ? (
+                          {exp.receiptImage || exp.hasReceipt ? (
                             <button
                               type="button"
-                              onClick={() =>
-                                setPreviewImage({
-                                  src: exp.receiptImage!,
-                                  title: `Struk Pembelian • ${exp.ingredientName}`,
-                                  subtitle: `${formatDateTime(exp.timestamp)} • ${formatRupiah(exp.amount)}`,
-                                })
-                              }
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-emerald-600 text-zinc-700 hover:text-white border border-zinc-200 text-[11px] font-semibold transition"
+                              disabled={loadingReceiptId === exp.id}
+                              onClick={() => handleOpenReceiptPhoto(exp)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-emerald-600 text-zinc-700 hover:text-white border border-zinc-200 text-[11px] font-semibold transition disabled:opacity-50"
                             >
                               <ImageIcon className="w-3.5 h-3.5" />
-                              <span>Lihat Struk</span>
+                              <span>{loadingReceiptId === exp.id ? 'Memuat...' : 'Lihat Struk'}</span>
                             </button>
                           ) : (
                             <span className="text-zinc-400 text-[11px]">Tidak ada foto</span>
