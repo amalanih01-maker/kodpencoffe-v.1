@@ -11,6 +11,7 @@ import {
   LogOut,
   Boxes,
   ClipboardList,
+  UserCheck,
 } from 'lucide-react';
 import { useKodpen } from '@/lib/KodpenContext';
 
@@ -64,6 +65,7 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
   const outletDraftCount = draftOrders.filter(d => d.outletId === posOutletId).length;
   const isOnPos = pathname === '/' || pathname === '/transaksi' || pathname === '/shop';
   const isOnStock = pathname === '/kelola_shop';
+  const isOnCustomers = pathname === '/pelanggan';
 
   return (
     <header className="bg-white border-b border-zinc-200 px-4 sm:px-6 py-3 sticky top-0 z-30">
@@ -109,6 +111,17 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
               <ShoppingBag className="w-4 h-4" />
               <span>Mode Kasir (POS)</span>
             </Link>
+            <Link
+              href="/pelanggan"
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
+                isOnCustomers
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>Daftar Pelanggan</span>
+            </Link>
           </div>
         ) : (
           <div className="flex items-center gap-2">
@@ -122,6 +135,17 @@ export default function PosNavbar({ onOpenHistory, onOpenDrafts }: PosNavbarProp
             >
               <ShoppingBag className="w-4 h-4" />
               <span>Mode Kasir (POS)</span>
+            </Link>
+            <Link
+              href="/pelanggan"
+              className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
+                isOnCustomers
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-white text-zinc-600 hover:bg-zinc-100 border border-zinc-200'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>Pelanggan</span>
             </Link>
             <Link
               href="/kelola_shop"

@@ -138,6 +138,17 @@ create table if not exists draft_orders (
     created_at timestamp with time zone default now()
 );
 
+create table if not exists customers (
+    id text primary key,
+    name text not null,
+    phone text,
+    purchase_count integer not null default 0,
+    total_transactions integer not null default 0,
+    rewards_redeemed integer not null default 0,
+    last_purchase_at timestamp with time zone,
+    created_at timestamp with time zone default now()
+);
+
 create table if not exists transaction_items (
     id uuid default gen_random_uuid() primary key,
     transaction_id text,
@@ -309,6 +320,7 @@ alter table ingredient_categories disable row level security;
 alter table ingredient_units disable row level security;
 alter table ingredient_expenses disable row level security;
 alter table draft_orders disable row level security;
+alter table customers disable row level security;
 
 -- 8. Daftarkan Tabel ke Supabase Realtime Replication
 do $$
@@ -348,5 +360,8 @@ begin
   end if;
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ingredient_units') then
     alter publication supabase_realtime add table ingredient_units;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'customers') then
+    alter publication supabase_realtime add table customers;
   end if;
 end $$;

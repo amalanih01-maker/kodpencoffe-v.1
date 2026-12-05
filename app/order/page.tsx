@@ -424,6 +424,10 @@ function CustomerOrderContent() {
               </div>
             </div>
           </div>
+
+          <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 font-medium">
+            Promo Loyalty: Beli 9x dengan nama terdaftar, pesanan ke-10 otomatis gratis 1 Kopi Americano di kasir!
+          </p>
         </section>
 
         {/* Search & Category Filters */}

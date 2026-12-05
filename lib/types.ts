@@ -50,6 +50,18 @@ export interface CartItem {
   addOnCategory?: string;
   price: number;
   qty: number;
+  isReward?: boolean;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone?: string;
+  purchaseCount: number;
+  totalTransactions: number;
+  rewardsRedeemed: number;
+  lastPurchaseAt?: string;
+  createdAt?: string;
 }
 
 export interface Transaction {

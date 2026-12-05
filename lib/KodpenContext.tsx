@@ -11,7 +11,8 @@ import {
   CartItem, 
   IngredientLog,
   IngredientExpense,
-  DraftOrder
+  DraftOrder,
+  Customer
 } from '@/lib/types';
 import { 
   SeedOutlets, 
@@ -69,6 +70,12 @@ interface KodpenContextType {
   handleEditIngredientUnit: (oldUnit: string, newUnit: string) => Promise<void>;
   handleDeleteIngredientUnit: (unit: string) => Promise<void>;
   transactions: Transaction[];
+  customers: Customer[];
+  activeLoyaltyCustomer: Customer | undefined;
+  handleSaveCustomer: (data: { id?: string; name: string; phone?: string; purchaseCount?: number }) => Promise<void>;
+  handleDeleteCustomer: (id: string) => Promise<void>;
+  handleSyncCustomersFromHistory: () => Promise<void>;
+  claimFreeAmericanoToCart: () => void;
   draftOrders: DraftOrder[];
   activeDraftId: string | null;
   customerName: string;
@@ -87,8 +94,8 @@ interface KodpenContextType {
   handleDeleteDraftOrder: (draftId: string) => Promise<void>;
   cart: CartItem[];
   addToCart: (product: Product) => void;
-  updateCartQty: (productId: string, delta: number) => void;
-  removeFromCart: (productId: string) => void;
+  updateCartQty: (productId: string, delta: number, isReward?: boolean) => void;
+  removeFromCart: (productId: string, isReward?: boolean) => void;
   clearCart: () => void;
   cartSubtotal: number;
   cartTax: number;
@@ -166,7 +173,9 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   const [ingredientCategories, setIngredientCategories] = useState<string[]>(DEFAULT_INGREDIENT_CATEGORIES);
   const [ingredientUnits, setIngredientUnits] = useState<string[]>(DEFAULT_INGREDIENT_UNITS);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [draftOrders, setDraftOrders] = useState<DraftOrder[]>([]);
+  const [rewardDismissedKey, setRewardDismissedKey] = useState<string>('');
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState<string>('');
   const [tableNumber, setTableNumber] = useState<string>('');
@@ -244,6 +253,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
             setIngredientUnits(parsed.ingredientUnits);
           }
           if (parsed.transactions) setTransactions(parsed.transactions);
+          if (parsed.customers && Array.isArray(parsed.customers)) setCustomers(parsed.customers);
           if (parsed.draftOrders) setDraftOrders(parsed.draftOrders);
           if (parsed.activeOutletId) setActiveOutletId(parsed.activeOutletId);
         } catch (e) {
@@ -426,6 +436,55 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           return next;
         });
       })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'customers' }, (payload: any) => {
+        const row = payload?.new;
+        if (!row || !row.id) return;
+        const incoming: Customer = {
+          id: row.id,
+          name: row.name,
+          phone: row.phone || '',
+          purchaseCount: Number(row.purchase_count) || 0,
+          totalTransactions: Number(row.total_transactions) || 0,
+          rewardsRedeemed: Number(row.rewards_redeemed) || 0,
+          lastPurchaseAt: row.last_purchase_at || undefined,
+          createdAt: row.created_at || undefined
+        };
+        setCustomers(prev => {
+          if (prev.some(c => c.id === incoming.id)) return prev;
+          const next = [incoming, ...prev];
+          patchLocalStorageField({ customers: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'customers' }, (payload: any) => {
+        const row = payload?.new;
+        if (!row || !row.id) return;
+        const updated: Customer = {
+          id: row.id,
+          name: row.name,
+          phone: row.phone || '',
+          purchaseCount: Number(row.purchase_count) || 0,
+          totalTransactions: Number(row.total_transactions) || 0,
+          rewardsRedeemed: Number(row.rewards_redeemed) || 0,
+          lastPurchaseAt: row.last_purchase_at || undefined,
+          createdAt: row.created_at || undefined
+        };
+        setCustomers(prev => {
+          const exists = prev.some(c => c.id === updated.id);
+          const next = exists ? prev.map(c => (c.id === updated.id ? updated : c)) : [updated, ...prev];
+          patchLocalStorageField({ customers: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'customers' }, (payload: any) => {
+        const deletedId = payload?.old?.id;
+        if (!deletedId) return;
+        setCustomers(prev => {
+          const next = prev.filter(c => c.id !== deletedId);
+          patchLocalStorageField({ customers: next });
+          return next;
+        });
+      })
       .subscribe();
 
     return () => {
@@ -446,6 +505,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     ingredientCategories: string[];
     ingredientUnits: string[];
     transactions: Transaction[];
+    customers: Customer[];
     draftOrders: DraftOrder[];
     activeOutletId: string;
   }>) => {
@@ -463,6 +523,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         ingredientCategories: overrides?.ingredientCategories || ingredientCategories,
         ingredientUnits: overrides?.ingredientUnits || ingredientUnits,
         transactions: overrides?.transactions || transactions,
+        customers: overrides?.customers || customers,
         draftOrders: overrides?.draftOrders || draftOrders,
         activeOutletId: overrides?.activeOutletId || activeOutletId,
       };
@@ -495,7 +556,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         { data: sbTxs, error: txErr },
         { data: sbDrafts, error: draftErr },
         { data: sbCategories, error: catErr },
-        { data: sbUnits, error: unitErr }
+        { data: sbUnits, error: unitErr },
+        { data: sbCustomers, error: custErr }
       ] = await Promise.all([
         client.from('outlets').select('id, code, name, address').order('id', { ascending: true }),
         client.from('app_users').select('id, name, username, password, role, outlet_id, active'),
@@ -507,7 +569,8 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         client.from('transactions').select('*').order('created_at', { ascending: false }).limit(150),
         client.from('draft_orders').select('*').order('created_at', { ascending: false }).limit(100),
         client.from('ingredient_categories').select('name').order('name', { ascending: true }),
-        client.from('ingredient_units').select('name').order('name', { ascending: true })
+        client.from('ingredient_units').select('name').order('name', { ascending: true }),
+        client.from('customers').select('id, name, phone, purchase_count, total_transactions, rewards_redeemed, last_purchase_at, created_at').order('last_purchase_at', { ascending: false }).limit(300)
       ]);
 
       // Fetch ingredient_expenses WITHOUT heavy receipt_image base64 blob
@@ -687,6 +750,21 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         localPatch.ingredientUnits = mappedUnits;
       }
 
+      if (!custErr && sbCustomers !== null) {
+        const mappedCustomers: Customer[] = sbCustomers.map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          phone: c.phone || '',
+          purchaseCount: Number(c.purchase_count) || 0,
+          totalTransactions: Number(c.total_transactions) || 0,
+          rewardsRedeemed: Number(c.rewards_redeemed) || 0,
+          lastPurchaseAt: c.last_purchase_at || undefined,
+          createdAt: c.created_at || undefined
+        }));
+        setCustomers(mappedCustomers);
+        localPatch.customers = mappedCustomers;
+      }
+
       if (!expErr && sbExpenses !== null) {
         const mappedExp: IngredientExpense[] = sbExpenses.map((ex: any) => {
           const cached = ingredientExpenses.find(prevEx => prevEx.id === ex.id);
@@ -863,6 +941,21 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
               })),
               { onConflict: 'id' }
             )
+          : Promise.resolve(),
+        customers.length > 0
+          ? client.from('customers').upsert(
+              customers.map(c => ({
+                id: c.id,
+                name: c.name,
+                phone: c.phone || null,
+                purchase_count: c.purchaseCount || 0,
+                total_transactions: c.totalTransactions || 0,
+                rewards_redeemed: c.rewardsRedeemed || 0,
+                last_purchase_at: c.lastPurchaseAt || null,
+                created_at: c.createdAt || new Date().toISOString()
+              })),
+              { onConflict: 'id' }
+            )
           : Promise.resolve()
       ]);
 
@@ -939,6 +1032,113 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Loyalty Match (Pelanggan 9x -> Ke-10 Gratis Kopi Americano)
+  const activeLoyaltyCustomer = useMemo(() => {
+    const norm = customerName.trim().toLowerCase();
+    if (!norm) return undefined;
+    return customers.find(c => c.name.trim().toLowerCase() === norm);
+  }, [customerName, customers]);
+
+  const findAmericanoProduct = (outletId: string) => {
+    const posId = outletId === 'ALL' ? (outlets[0]?.id || 'OUTLET_1') : outletId;
+    return (
+      products.find(p => {
+        const matchesOutlet =
+          !p.outletIds ||
+          p.outletIds.length === 0 ||
+          p.outletIds.includes('ALL') ||
+          p.outletIds.includes(posId);
+        return p.active && matchesOutlet && p.name.toLowerCase().includes('americano');
+      }) || products.find(p => p.active && p.name.toLowerCase().includes('americano'))
+    );
+  };
+
+  useEffect(() => {
+    setRewardDismissedKey('');
+  }, [customerName]);
+
+  useEffect(() => {
+    const isEligible = Boolean(
+      activeLoyaltyCustomer &&
+      activeLoyaltyCustomer.purchaseCount >= 9 &&
+      rewardDismissedKey !== activeLoyaltyCustomer.id
+    );
+
+    setCart(prev => {
+      const hasReward = prev.some(i => i.isReward);
+      if (!isEligible) {
+        if (!hasReward) return prev;
+        return prev.filter(i => !i.isReward);
+      }
+      if (hasReward || prev.length === 0) return prev;
+
+      const americano = findAmericanoProduct(activeOutletId);
+      const baseName = americano?.name || 'Kopi Americano';
+      const rewardLabel = `${baseName} (Gratis Ke-10)`;
+
+      const paidIdx = prev.findIndex(
+        i =>
+          !i.isReward &&
+          (i.productId === americano?.id || i.name.toLowerCase().includes('americano'))
+      );
+
+      if (paidIdx >= 0) {
+        const paidItem = prev[paidIdx];
+        const rewardItem: CartItem = {
+          productId: paidItem.productId,
+          name: rewardLabel,
+          category: paidItem.category || 'Kopi',
+          addOnCategory: paidItem.addOnCategory || '',
+          price: 0,
+          qty: 1,
+          isReward: true
+        };
+        if (paidItem.qty <= 1) {
+          return prev.map((it, idx) => (idx === paidIdx ? rewardItem : it));
+        }
+        return prev
+          .map((it, idx) => (idx === paidIdx ? { ...it, qty: it.qty - 1 } : it))
+          .concat(rewardItem);
+      }
+
+      return [
+        ...prev,
+        {
+          productId: americano?.id || 'REWARD_AMERICANO',
+          name: rewardLabel,
+          category: americano?.category || 'Kopi',
+          addOnCategory: americano?.addOnCategory || '',
+          price: 0,
+          qty: 1,
+          isReward: true
+        }
+      ];
+    });
+  }, [activeLoyaltyCustomer, rewardDismissedKey, cart.length, products, activeOutletId]);
+
+  const claimFreeAmericanoToCart = () => {
+    if (!activeLoyaltyCustomer || activeLoyaltyCustomer.purchaseCount < 9) return;
+    setRewardDismissedKey('');
+    setCart(prev => {
+      if (prev.some(i => i.isReward)) return prev;
+      const americano = findAmericanoProduct(activeOutletId);
+      const baseName = americano?.name || 'Kopi Americano';
+      return [
+        ...prev,
+        {
+          productId: americano?.id || 'REWARD_AMERICANO',
+          name: `${baseName} (Gratis Ke-10)`,
+          category: americano?.category || 'Kopi',
+          addOnCategory: americano?.addOnCategory || '',
+          price: 0,
+          qty: 1,
+          isReward: true
+        }
+      ];
+    });
+    showToast('Gratis Kopi Americano (Ke-10) ditambahkan ke keranjang!', 'success');
+  };
+
   // Cart Calculations
   const cartSubtotal = useMemo(() => {
     return cart.reduce((sum, item) => sum + item.price * item.qty, 0);
@@ -950,10 +1150,10 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
   // Cart Mutators
   const addToCart = (product: Product) => {
     setCart(prev => {
-      const existing = prev.find(i => i.productId === product.id);
+      const existing = prev.find(i => i.productId === product.id && !i.isReward);
       if (existing) {
         return prev.map(i =>
-          i.productId === product.id
+          i.productId === product.id && !i.isReward
             ? {
                 ...i,
                 qty: i.qty + 1,
@@ -978,11 +1178,15 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast(`Ditambahkan ke keranjang: ${product.name}`, 'info');
   };
 
-  const updateCartQty = (productId: string, delta: number) => {
+  const updateCartQty = (productId: string, delta: number, isReward: boolean = false) => {
+    if (isReward && delta > 0) return;
     setCart(prev => {
       return prev.map(item => {
-        if (item.productId === productId) {
+        if (item.productId === productId && Boolean(item.isReward) === Boolean(isReward)) {
           const newQty = item.qty + delta;
+          if (newQty <= 0 && item.isReward && activeLoyaltyCustomer) {
+            setRewardDismissedKey(activeLoyaltyCustomer.id);
+          }
           return newQty > 0 ? { ...item, qty: newQty } : null;
         }
         return item;
@@ -990,8 +1194,15 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const removeFromCart = (productId: string) => {
-    setCart(prev => prev.filter(i => i.productId !== productId));
+  const removeFromCart = (productId: string, isReward: boolean = false) => {
+    if (isReward && activeLoyaltyCustomer) {
+      setRewardDismissedKey(activeLoyaltyCustomer.id);
+    }
+    setCart(prev =>
+      prev.filter(
+        i => !(i.productId === productId && Boolean(i.isReward) === Boolean(isReward))
+      )
+    );
   };
 
   const clearCart = () => {
@@ -999,6 +1210,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     setActiveDraftId(null);
     setCustomerName('');
     setTableNumber('');
+    setRewardDismissedKey('');
   };
 
   // Draft Orders Mutators
@@ -1262,6 +1474,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       if (res.ok) {
         // Deduct product & ingredient stocks in Supabase as well
         for (const item of cart) {
+          if (!item.productId || item.productId === 'REWARD_AMERICANO') continue;
           const nextProdStock = Math.max(0, (stocks[posOutletId]?.[item.productId] || 0) - item.qty);
           await client.from('product_stocks').upsert({
             outlet_id: posOutletId,
@@ -1301,6 +1514,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const newStocks = { ...stocks };
     if (!newStocks[posOutletId]) newStocks[posOutletId] = {};
     cart.forEach(item => {
+      if (!item.productId || item.productId === 'REWARD_AMERICANO') return;
       newStocks[posOutletId][item.productId] = Math.max(0, (newStocks[posOutletId][item.productId] || 0) - item.qty);
     });
     setStocks(newStocks);
@@ -1323,6 +1537,71 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const updatedTxs = [newTx, ...transactions];
     setTransactions(updatedTxs);
 
+    // 3. Auto-register / Update Customer Loyalty Count (9x beli -> ke-10 gratis Kopi Americano)
+    let updatedCustomers = customers;
+    const cleanCustName = customerName.trim();
+    if (cleanCustName) {
+      const txItems: CartItem[] = payload.items || cart;
+      const redeemedFreeAmericano = txItems.some(i => i.isReward);
+      const normName = cleanCustName.toLowerCase();
+      const existingIdx = customers.findIndex(c => c.name.trim().toLowerCase() === normName);
+      const nowIso = newTx.timestamp || new Date().toISOString();
+
+      let targetCustomer: Customer;
+      if (existingIdx >= 0) {
+        const existing = customers[existingIdx];
+        const wasEligible = existing.purchaseCount >= 9;
+        const nextCount =
+          redeemedFreeAmericano && wasEligible
+            ? Math.max(0, existing.purchaseCount - 9)
+            : existing.purchaseCount + 1;
+        targetCustomer = {
+          ...existing,
+          purchaseCount: nextCount,
+          totalTransactions: (existing.totalTransactions || 0) + 1,
+          rewardsRedeemed:
+            redeemedFreeAmericano && wasEligible
+              ? (existing.rewardsRedeemed || 0) + 1
+              : existing.rewardsRedeemed || 0,
+          lastPurchaseAt: nowIso
+        };
+        updatedCustomers = customers.map((c, idx) => (idx === existingIdx ? targetCustomer : c));
+      } else {
+        targetCustomer = {
+          id: `CUST-${Date.now()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+          name: cleanCustName,
+          phone: '',
+          purchaseCount: 1,
+          totalTransactions: 1,
+          rewardsRedeemed: 0,
+          lastPurchaseAt: nowIso,
+          createdAt: nowIso
+        };
+        updatedCustomers = [targetCustomer, ...customers];
+      }
+
+      setCustomers(updatedCustomers);
+      const client = getSupabaseClient();
+      if (client) {
+        client
+          .from('customers')
+          .upsert(
+            {
+              id: targetCustomer.id,
+              name: targetCustomer.name,
+              phone: targetCustomer.phone || null,
+              purchase_count: targetCustomer.purchaseCount,
+              total_transactions: targetCustomer.totalTransactions,
+              rewards_redeemed: targetCustomer.rewardsRedeemed,
+              last_purchase_at: targetCustomer.lastPurchaseAt || nowIso,
+              created_at: targetCustomer.createdAt || nowIso
+            },
+            { onConflict: 'id' }
+          )
+          .then(() => {});
+      }
+    }
+
     let updatedDrafts = draftOrders;
     if (activeDraftId) {
       updatedDrafts = draftOrders.filter(d => d.id !== activeDraftId);
@@ -1339,6 +1618,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       stocks: newStocks,
       ingredientStocks: newIStocks,
       transactions: updatedTxs,
+      customers: updatedCustomers,
       draftOrders: updatedDrafts
     });
     return newTx;
@@ -2204,6 +2484,196 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     showToast(`Satuan unit "${unit}" dihapus.`, 'info');
   };
 
+  // Customer Loyalty CRUD
+  const handleSaveCustomer = async (data: {
+    id?: string;
+    name: string;
+    phone?: string;
+    purchaseCount?: number;
+  }) => {
+    const cleanName = data.name.trim();
+    if (!cleanName) return;
+
+    const duplicate = customers.find(
+      c => c.name.trim().toLowerCase() === cleanName.toLowerCase() && c.id !== data.id
+    );
+    if (duplicate) {
+      showToast(`Pelanggan "${cleanName}" sudah terdaftar!`, 'warning');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    let saved: Customer;
+    let nextList: Customer[];
+
+    if (data.id) {
+      const existing = customers.find(c => c.id === data.id);
+      saved = {
+        id: data.id,
+        name: cleanName,
+        phone: (data.phone ?? existing?.phone ?? '').trim(),
+        purchaseCount: Math.max(0, Number(data.purchaseCount ?? existing?.purchaseCount ?? 0)),
+        totalTransactions: existing?.totalTransactions ?? Math.max(0, Number(data.purchaseCount ?? 0)),
+        rewardsRedeemed: existing?.rewardsRedeemed ?? 0,
+        lastPurchaseAt: existing?.lastPurchaseAt,
+        createdAt: existing?.createdAt || nowIso
+      };
+      nextList = customers.map(c => (c.id === data.id ? saved : c));
+    } else {
+      const initCount = Math.max(0, Number(data.purchaseCount) || 0);
+      saved = {
+        id: `CUST-${Date.now()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+        name: cleanName,
+        phone: (data.phone || '').trim(),
+        purchaseCount: initCount,
+        totalTransactions: initCount,
+        rewardsRedeemed: 0,
+        lastPurchaseAt: initCount > 0 ? nowIso : undefined,
+        createdAt: nowIso
+      };
+      nextList = [saved, ...customers];
+    }
+
+    setCustomers(nextList);
+    saveStateLocally({ customers: nextList });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('customers').upsert(
+          {
+            id: saved.id,
+            name: saved.name,
+            phone: saved.phone || null,
+            purchase_count: saved.purchaseCount,
+            total_transactions: saved.totalTransactions,
+            rewards_redeemed: saved.rewardsRedeemed,
+            last_purchase_at: saved.lastPurchaseAt || null,
+            created_at: saved.createdAt || nowIso
+          },
+          { onConflict: 'id' }
+        );
+      } catch (e) {}
+    }
+
+    showToast(
+      data.id ? `Data pelanggan "${cleanName}" diperbarui!` : `Pelanggan "${cleanName}" ditambahkan!`,
+      'success'
+    );
+  };
+
+  const handleDeleteCustomer = async (id: string) => {
+    const nextList = customers.filter(c => c.id !== id);
+    setCustomers(nextList);
+    saveStateLocally({ customers: nextList });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client.from('customers').delete().eq('id', id);
+      } catch (e) {}
+    }
+    showToast('Pelanggan dihapus dari daftar.', 'info');
+  };
+
+  const handleSyncCustomersFromHistory = async () => {
+    const grouped = new Map<
+      string,
+      { name: string; count: number; rewards: number; total: number; lastAt?: string }
+    >();
+
+    const sortedTxs = [...transactions].sort((a, b) =>
+      String(a.timestamp || a.created_at || '').localeCompare(String(b.timestamp || b.created_at || ''))
+    );
+
+    for (const tx of sortedTxs) {
+      const rawName = (tx.customerName || (tx as any).customer_name || '').trim();
+      if (!rawName) continue;
+      const key = rawName.toLowerCase();
+      const prev = grouped.get(key) || {
+        name: rawName,
+        count: 0,
+        rewards: 0,
+        total: 0,
+        lastAt: undefined
+      };
+      const hasReward = Boolean(tx.items?.some((it: any) => it.isReward));
+      let nextCount = prev.count;
+      let nextRewards = prev.rewards;
+      if (hasReward && prev.count >= 9) {
+        nextCount = Math.max(0, prev.count - 9);
+        nextRewards += 1;
+      } else {
+        nextCount += 1;
+      }
+      grouped.set(key, {
+        name: prev.name,
+        count: nextCount,
+        rewards: nextRewards,
+        total: prev.total + 1,
+        lastAt: tx.timestamp || tx.created_at || prev.lastAt
+      });
+    }
+
+    if (grouped.size === 0) {
+      showToast('Belum ada riwayat transaksi yang mencantumkan nama pelanggan.', 'info');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const merged: Customer[] = [...customers];
+    for (const [key, info] of grouped.entries()) {
+      const existingIdx = merged.findIndex(c => c.name.trim().toLowerCase() === key);
+      if (existingIdx >= 0) {
+        const cur = merged[existingIdx];
+        if (info.total > (cur.totalTransactions || 0)) {
+          merged[existingIdx] = {
+            ...cur,
+            purchaseCount: info.count,
+            totalTransactions: info.total,
+            rewardsRedeemed: info.rewards,
+            lastPurchaseAt: info.lastAt || cur.lastPurchaseAt
+          };
+        }
+      } else {
+        merged.push({
+          id: `CUST-HIST-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+          name: info.name,
+          phone: '',
+          purchaseCount: info.count,
+          totalTransactions: info.total,
+          rewardsRedeemed: info.rewards,
+          lastPurchaseAt: info.lastAt || nowIso,
+          createdAt: info.lastAt || nowIso
+        });
+      }
+    }
+
+    setCustomers(merged);
+    saveStateLocally({ customers: merged });
+
+    const client = getSupabaseClient();
+    if (client && merged.length > 0) {
+      try {
+        await client.from('customers').upsert(
+          merged.map(c => ({
+            id: c.id,
+            name: c.name,
+            phone: c.phone || null,
+            purchase_count: c.purchaseCount,
+            total_transactions: c.totalTransactions,
+            rewards_redeemed: c.rewardsRedeemed,
+            last_purchase_at: c.lastPurchaseAt || null,
+            created_at: c.createdAt || nowIso
+          })),
+          { onConflict: 'id' }
+        );
+      } catch (e) {}
+    }
+
+    showToast(`Berhasil menyinkronkan ${grouped.size} pelanggan dari riwayat transaksi!`, 'success');
+  };
+
   const handleLogout = () => {
     setCurrentUser(null);
     setCart([]);
@@ -2236,6 +2706,12 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleEditIngredientUnit,
         handleDeleteIngredientUnit,
         transactions,
+        customers,
+        activeLoyaltyCustomer,
+        handleSaveCustomer,
+        handleDeleteCustomer,
+        handleSyncCustomersFromHistory,
+        claimFreeAmericanoToCart,
         draftOrders,
         activeDraftId,
         customerName,

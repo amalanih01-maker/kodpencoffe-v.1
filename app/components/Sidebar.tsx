@@ -18,6 +18,7 @@ import {
   X,
   LogOut,
   Database,
+  UserCheck,
 } from 'lucide-react';
 import { useKodpen } from '@/lib/KodpenContext';
 
@@ -38,6 +39,7 @@ export default function Sidebar() {
 
   const navItems = [
     { href: '/transaksi', label: 'Mode Kasir (POS)', icon: ShoppingCart },
+    { href: '/pelanggan', label: 'Daftar Pelanggan', icon: UserCheck },
     { href: '/riwayat', label: 'Riwayat Transaksi', icon: Receipt },
     { href: '/kelola_barang', label: 'Master Produk & Resep', icon: Package },
     { href: '/kelola_shop', label: 'Stok Bahan Baku', icon: Boxes },

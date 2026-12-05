@@ -19,8 +19,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const isPublicPage = isLoginPage || isCustomerOrderPage;
   const isPosMode = pathname === '/' || pathname === '/transaksi' || pathname === '/shop';
   const isStockPage = pathname === '/kelola_shop';
+  const isCustomersPage = pathname === '/pelanggan';
   const isKasir = currentUser?.role !== 'SUPERADMIN';
-  const isKasirAllowed = isPosMode || isStockPage;
+  const isKasirAllowed = isPosMode || isStockPage || isCustomersPage;
 
   useEffect(() => {
     if (authLoading || isCustomerOrderPage) return;
@@ -75,8 +76,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // User Kasir di halaman Stok Bahan Baku (/kelola_shop) tetap memakai Top Navbar POS (tanpa Sidebar admin)
-  if (isKasir && isStockPage) {
+  // User Kasir di halaman Stok Bahan Baku (/kelola_shop) atau Daftar Pelanggan (/pelanggan) memakai Top Navbar POS
+  if (isKasir && (isStockPage || isCustomersPage)) {
     return (
       <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col">
         <PosNavbar />
