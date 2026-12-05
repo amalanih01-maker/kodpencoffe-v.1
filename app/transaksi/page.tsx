@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useKodpen, formatRupiah, formatDateTime } from '@/lib/KodpenContext';
 import PosNavbar from '@/app/components/PosNavbar';
+import QrTableModal from '@/app/components/QrTableModal';
 
 export default function TransaksiPage() {
   const {
@@ -57,6 +58,7 @@ export default function TransaksiPage() {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'Tunai' | 'QRIS'>('Tunai');
   const [discountAmount, setDiscountAmount] = useState<number>(0);
   const [cashReceived, setCashReceived] = useState<number>(0);
@@ -568,17 +570,30 @@ export default function TransaksiPage() {
                     Draft Pesanan • {activeOutlet?.name}
                   </h3>
                   <p className="text-xs text-zinc-500">
-                    Pilih draft pesanan untuk dimasukkan ke Keranjang Pesanan
+                    Pilih draft pesanan atau bagikan QR meja ke pelanggan
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsDraftModalOpen(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDraftModalOpen(false);
+                    setIsQrModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-xs font-semibold flex items-center gap-1.5 transition"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Meja</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDraftModalOpen(false)}
+                  className="p-1 rounded-lg text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 overflow-y-auto flex-1">
@@ -600,8 +615,20 @@ export default function TransaksiPage() {
                   <tbody className="divide-y divide-zinc-100">
                     {outletDrafts.map(draft => (
                       <tr key={draft.id} className="hover:bg-zinc-50">
-                        <td className="py-3 px-3 font-bold text-zinc-900">
-                          {draft.customerName}
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-zinc-900">{draft.customerName}</span>
+                            {draft.id.startsWith('DRF-QR-') && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                                QR
+                              </span>
+                            )}
+                          </div>
+                          {draft.createdAt && (
+                            <p className="text-[10px] text-zinc-400 mt-0.5">
+                              {formatDateTime(draft.createdAt)}
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 px-3">
                           <span className="px-2 py-0.5 rounded-md bg-zinc-100 border border-zinc-200 text-zinc-800 text-[11px] font-semibold">
@@ -740,6 +767,12 @@ export default function TransaksiPage() {
           </div>
         </div>
       )}
+      <QrTableModal
+        isOpen={isQrModalOpen}
+        onClose={() => setIsQrModalOpen(false)}
+        initialOutletId={posOutletId}
+        lockOutlet={!isSuperadmin}
+      />
     </div>
   );
 }

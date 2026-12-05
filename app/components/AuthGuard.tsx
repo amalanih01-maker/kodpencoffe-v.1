@@ -15,13 +15,15 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const isLoginPage = pathname === '/login';
+  const isCustomerOrderPage = pathname === '/order' || pathname.startsWith('/order/');
+  const isPublicPage = isLoginPage || isCustomerOrderPage;
   const isPosMode = pathname === '/' || pathname === '/transaksi' || pathname === '/shop';
   const isStockPage = pathname === '/kelola_shop';
   const isKasir = currentUser?.role !== 'SUPERADMIN';
   const isKasirAllowed = isPosMode || isStockPage;
 
   useEffect(() => {
-    if (authLoading) return;
+    if (authLoading || isCustomerOrderPage) return;
     if (!currentUser && !isLoginPage) {
       router.replace('/login');
       return;
@@ -30,7 +32,15 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     if (currentUser && isKasir && !isLoginPage && !isKasirAllowed) {
       router.replace('/transaksi');
     }
-  }, [currentUser, authLoading, isLoginPage, isKasir, isKasirAllowed, router]);
+  }, [currentUser, authLoading, isLoginPage, isCustomerOrderPage, isKasir, isKasirAllowed, router]);
+
+  if (isCustomerOrderPage) {
+    return (
+      <ClientErrorBoundary>
+        {children}
+      </ClientErrorBoundary>
+    );
+  }
 
   if (authLoading) {
     return (
@@ -40,7 +50,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!currentUser && !isLoginPage) {
+  if (!currentUser && !isPublicPage) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-zinc-50">
         <Loader2 className="w-8 h-8 text-zinc-900 animate-spin" />
@@ -48,7 +58,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (currentUser && isKasir && !isLoginPage && !isKasirAllowed) {
+  if (currentUser && isKasir && !isPublicPage && !isKasirAllowed) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-zinc-50">
         <Loader2 className="w-8 h-8 text-zinc-900 animate-spin" />

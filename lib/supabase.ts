@@ -42,6 +42,24 @@ export function setSupabaseConfig(url: string, key: string): SupabaseClient {
   return clientInstance;
 }
 
+export function getSupabaseConfigInfo(): { url: string; key: string; fromEnv: boolean } | null {
+  if (envUrl && envKey) {
+    return { url: envUrl, key: envKey, fromEnv: true };
+  }
+  if (typeof window !== 'undefined') {
+    const saved = localStorage.getItem('KODPEN_SB_CONFIG') || localStorage.getItem('NUSANTARA_SB_CONFIG');
+    if (saved) {
+      try {
+        const { url, key } = JSON.parse(saved);
+        if (url && key) {
+          return { url, key, fromEnv: false };
+        }
+      } catch (e) {}
+    }
+  }
+  return null;
+}
+
 export function clearSupabaseConfig(): void {
   clientInstance = null;
   if (typeof window !== 'undefined') {

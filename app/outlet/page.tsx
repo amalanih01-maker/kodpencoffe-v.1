@@ -11,9 +11,11 @@ import {
   ShieldAlert,
   Users,
   Receipt,
+  QrCode,
 } from 'lucide-react';
 import { useKodpen } from '@/lib/KodpenContext';
 import { Outlet } from '@/lib/types';
+import QrTableModal from '@/app/components/QrTableModal';
 
 export default function OutletPage() {
   const {
@@ -29,6 +31,7 @@ export default function OutletPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [qrModalOutletId, setQrModalOutletId] = useState<string | null>(null);
   const [formData, setFormData] = useState<{
     id?: string;
     code: string;
@@ -104,14 +107,24 @@ export default function OutletPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAdd}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2 shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tambah Outlet</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setQrModalOutletId(outlets[0]?.id || 'OUTLET_1')}
+            className="px-4 py-2.5 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-800 text-xs font-semibold shadow-xs transition flex items-center gap-2"
+          >
+            <QrCode className="w-4 h-4 text-emerald-600" />
+            <span>QR Order Meja</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Outlet</span>
+          </button>
+        </div>
       </div>
 
       {/* Outlet Cards Grid */}
@@ -166,14 +179,24 @@ export default function OutletPage() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleOpenEdit(outlet)}
-                className="w-full py-2.5 px-3 rounded-xl bg-zinc-50 hover:bg-emerald-600 text-zinc-800 hover:text-white border border-zinc-200 text-xs font-semibold transition flex items-center justify-center gap-1.5"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Ubah Nama & Alamat</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(outlet)}
+                  className="py-2.5 px-3 rounded-xl bg-zinc-50 hover:bg-emerald-600 text-zinc-800 hover:text-white border border-zinc-200 text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Ubah Info</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrModalOutletId(outlet.id)}
+                  className="py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 text-xs font-semibold transition flex items-center justify-center gap-1.5"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Meja</span>
+                </button>
+              </div>
             </div>
           );
         })}
@@ -260,6 +283,11 @@ export default function OutletPage() {
           </div>
         </div>
       )}
+      <QrTableModal
+        isOpen={Boolean(qrModalOutletId)}
+        onClose={() => setQrModalOutletId(null)}
+        initialOutletId={qrModalOutletId || undefined}
+      />
     </div>
   );
 }

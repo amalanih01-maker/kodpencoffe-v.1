@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
 import { 
   Outlet, 
   User as UserType, 
@@ -76,6 +76,13 @@ interface KodpenContextType {
   tableNumber: string;
   setTableNumber: (table: string) => void;
   handleSaveDraftOrder: (name?: string, table?: string) => Promise<boolean>;
+  submitCustomerDraftOrder: (data: {
+    outletId: string;
+    customerName: string;
+    tableNumber: string;
+    items: CartItem[];
+    total: number;
+  }) => Promise<{ ok: boolean; draft: DraftOrder; syncedToCloud: boolean }>;
   handleLoadDraftOrder: (draftId: string) => void;
   handleDeleteDraftOrder: (draftId: string) => Promise<void>;
   cart: CartItem[];
@@ -166,6 +173,11 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
   const [currentUser, setCurrentUserState] = useState<UserType | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const currentUserRef = useRef<UserType | null>(null);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
 
   const setCurrentUser = (u: UserType | null) => {
     setCurrentUserState(u);
@@ -245,17 +257,45 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
       setAuthLoading(false);
 
-      // Supabase initial test
+      const isPublicOrderRoute = window.location.pathname.startsWith('/order');
+
+      // Supabase initial test (skip full heavy admin sync on public customer /order page)
       const client = getSupabaseClient();
       if (client) {
         setIsSupabaseConnected(true);
-        syncFromSupabase(false);
+        if (!isPublicOrderRoute) {
+          syncFromSupabase(false);
+        }
       }
+
+      // Sync draft orders across same-browser tabs when testing locally without Supabase
+      const handleStorageSync = (e: StorageEvent) => {
+        if (e.key === LOCAL_STORAGE_KEY && e.newValue) {
+          try {
+            const nextParsed = JSON.parse(e.newValue);
+            if (Array.isArray(nextParsed.draftOrders)) {
+              setDraftOrders(nextParsed.draftOrders);
+            }
+          } catch (err) {}
+        }
+      };
+      window.addEventListener('storage', handleStorageSync);
+      return () => window.removeEventListener('storage', handleStorageSync);
     }
   }, []);
 
-  // Lightweight Realtime DELETE-only listener (0 polling, minimal usage: removes deleted DB rows live)
+  const patchLocalStorageField = (patch: Record<string, any>) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({ ...parsed, ...patch }));
+    } catch (e) {}
+  };
+
+  // Lightweight Realtime listener (DELETE sync + live draft_orders INSERT/UPDATE for QR orders)
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/order')) return;
     const client = getSupabaseClient();
     if (!client || !isSupabaseConnected) return;
 
@@ -266,7 +306,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedId) return;
         setTransactions(prev => {
           const next = prev.filter(tx => tx.id !== deletedId);
-          saveStateLocally({ transactions: next });
+          patchLocalStorageField({ transactions: next });
           return next;
         });
       })
@@ -275,7 +315,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedId) return;
         setIngredientExpenses(prev => {
           const next = prev.filter(ex => ex.id !== deletedId);
-          saveStateLocally({ ingredientExpenses: next });
+          patchLocalStorageField({ ingredientExpenses: next });
           return next;
         });
       })
@@ -284,7 +324,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedId) return;
         setProducts(prev => {
           const next = prev.filter(p => p.id !== deletedId);
-          saveStateLocally({ products: next });
+          patchLocalStorageField({ products: next });
           return next;
         });
       })
@@ -293,7 +333,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedId) return;
         setIngredients(prev => {
           const next = prev.filter(i => i.id !== deletedId);
-          saveStateLocally({ ingredients: next });
+          patchLocalStorageField({ ingredients: next });
           return next;
         });
       })
@@ -302,7 +342,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedId) return;
         setOutlets(prev => {
           const next = prev.filter(o => o.id !== deletedId);
-          saveStateLocally({ outlets: next });
+          patchLocalStorageField({ outlets: next });
           return next;
         });
       })
@@ -311,7 +351,51 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedId) return;
         setUsers(prev => {
           const next = prev.filter(u => u.id !== deletedId);
-          saveStateLocally({ users: next });
+          patchLocalStorageField({ users: next });
+          return next;
+        });
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'draft_orders' }, (payload: any) => {
+        const row = payload?.new;
+        if (!row || !row.id) return;
+        const incoming: DraftOrder = {
+          id: row.id,
+          outletId: row.outlet_id,
+          customerName: row.customer_name,
+          tableNumber: row.table_number,
+          items: Array.isArray(row.items) ? row.items : [],
+          total: Number(row.total) || 0,
+          createdAt: row.created_at || new Date().toISOString()
+        };
+        let isNew = false;
+        setDraftOrders(prev => {
+          if (prev.some(d => d.id === incoming.id)) return prev;
+          isNew = true;
+          const next = [incoming, ...prev];
+          patchLocalStorageField({ draftOrders: next });
+          return next;
+        });
+        const usr = currentUserRef.current;
+        if (isNew && (!usr || usr.role === 'SUPERADMIN' || usr.outlet_id === incoming.outletId)) {
+          showToast(`Pesanan QR masuk: ${incoming.customerName} (Meja ${incoming.tableNumber})`, 'info');
+        }
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'draft_orders' }, (payload: any) => {
+        const row = payload?.new;
+        if (!row || !row.id) return;
+        const updated: DraftOrder = {
+          id: row.id,
+          outletId: row.outlet_id,
+          customerName: row.customer_name,
+          tableNumber: row.table_number,
+          items: Array.isArray(row.items) ? row.items : [],
+          total: Number(row.total) || 0,
+          createdAt: row.created_at || new Date().toISOString()
+        };
+        setDraftOrders(prev => {
+          const exists = prev.some(d => d.id === updated.id);
+          const next = exists ? prev.map(d => (d.id === updated.id ? updated : d)) : [updated, ...prev];
+          patchLocalStorageField({ draftOrders: next });
           return next;
         });
       })
@@ -320,7 +404,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedId) return;
         setDraftOrders(prev => {
           const next = prev.filter(d => d.id !== deletedId);
-          saveStateLocally({ draftOrders: next });
+          patchLocalStorageField({ draftOrders: next });
           return next;
         });
       })
@@ -329,7 +413,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedName) return;
         setIngredientCategories(prev => {
           const next = prev.filter(c => c !== deletedName);
-          saveStateLocally({ ingredientCategories: next });
+          patchLocalStorageField({ ingredientCategories: next });
           return next;
         });
       })
@@ -338,7 +422,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         if (!deletedName) return;
         setIngredientUnits(prev => {
           const next = prev.filter(u => u !== deletedName);
-          saveStateLocally({ ingredientUnits: next });
+          patchLocalStorageField({ ingredientUnits: next });
           return next;
         });
       })
@@ -972,6 +1056,51 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
     showToast(`Draft "${finalCustomer}" (Meja ${finalTable}) disimpan!`, 'success');
     return true;
+  };
+
+  const submitCustomerDraftOrder = async (data: {
+    outletId: string;
+    customerName: string;
+    tableNumber: string;
+    items: CartItem[];
+    total: number;
+  }): Promise<{ ok: boolean; draft: DraftOrder; syncedToCloud: boolean }> => {
+    const draftObj: DraftOrder = {
+      id: `DRF-QR-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      outletId: data.outletId || outlets[0]?.id || 'OUTLET_1',
+      customerName: data.customerName.trim(),
+      tableNumber: data.tableNumber.trim(),
+      items: data.items,
+      total: Number(data.total) || 0,
+      createdAt: new Date().toISOString()
+    };
+
+    setDraftOrders(prev => {
+      const next = [draftObj, ...prev];
+      patchLocalStorageField({ draftOrders: next });
+      return next;
+    });
+
+    let syncedToCloud = false;
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        const { error } = await client.from('draft_orders').insert({
+          id: draftObj.id,
+          outlet_id: draftObj.outletId,
+          customer_name: draftObj.customerName,
+          table_number: draftObj.tableNumber,
+          items: draftObj.items,
+          total: draftObj.total,
+          created_at: draftObj.createdAt
+        });
+        if (!error) {
+          syncedToCloud = true;
+        }
+      } catch (e) {}
+    }
+
+    return { ok: true, draft: draftObj, syncedToCloud };
   };
 
   const handleLoadDraftOrder = (draftId: string) => {
@@ -2114,6 +2243,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         tableNumber,
         setTableNumber,
         handleSaveDraftOrder,
+        submitCustomerDraftOrder,
         handleLoadDraftOrder,
         handleDeleteDraftOrder,
         cart,
