@@ -5,6 +5,7 @@ export interface Outlet {
   code: string;
   name: string;
   address: string;
+  tables?: string[];
 }
 
 export interface User {

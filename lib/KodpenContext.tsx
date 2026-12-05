@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { 
   Outlet, 
   User as UserType, 
@@ -83,6 +84,7 @@ interface KodpenContextType {
   tableNumber: string;
   setTableNumber: (table: string) => void;
   handleSaveDraftOrder: (name?: string, table?: string) => Promise<boolean>;
+  refreshDraftOrdersLightweight: (showNewToast?: boolean) => Promise<void>;
   submitCustomerDraftOrder: (data: {
     outletId: string;
     customerName: string;
@@ -134,6 +136,7 @@ interface KodpenContextType {
   handleToggleUserStatus: (u: UserType) => Promise<void>;
   handleDeleteUser: (id: string) => Promise<void>;
   handleSaveOutlet: (data: { id?: string; code: string; name: string; address: string }) => Promise<void>;
+  handleSaveOutletTables: (outletId: string, tables: string[]) => Promise<void>;
   handleLogout: () => void;
   authLoading: boolean;
   syncFromSupabase: (showNotify?: boolean) => Promise<void>;
@@ -160,6 +163,7 @@ const DEFAULT_INGREDIENT_CATEGORIES = [
   'Kemasan'
 ];
 const DEFAULT_INGREDIENT_UNITS = ['gram', 'ml', 'kaleng', 'pcs', 'kg', 'liter'];
+const DEFAULT_OUTLET_TABLES = ['1', '2', '3', '4', '5', '6', '7', '8'];
 
 export function KodpenProvider({ children }: { children: ReactNode }) {
   const [outlets, setOutlets] = useState<Outlet[]>(SeedOutlets);
@@ -182,11 +186,19 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
 
   const [currentUser, setCurrentUserState] = useState<UserType | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const pathname = usePathname();
+  const isPublicOrderRoute = pathname === '/order' || pathname.startsWith('/order/');
   const currentUserRef = useRef<UserType | null>(null);
+  const draftOrdersRef = useRef<DraftOrder[]>([]);
+  const realtimeReadyRef = useRef<boolean>(false);
 
   useEffect(() => {
     currentUserRef.current = currentUser;
   }, [currentUser]);
+
+  useEffect(() => {
+    draftOrdersRef.current = draftOrders;
+  }, [draftOrders]);
 
   const setCurrentUser = (u: UserType | null) => {
     setCurrentUserState(u);
@@ -284,7 +296,18 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           try {
             const nextParsed = JSON.parse(e.newValue);
             if (Array.isArray(nextParsed.draftOrders)) {
-              setDraftOrders(nextParsed.draftOrders);
+              const incomingList: DraftOrder[] = nextParsed.draftOrders;
+              const existingIds = new Set(draftOrdersRef.current.map(d => d.id));
+              const newlyAdded = incomingList.filter(d => !existingIds.has(d.id));
+              draftOrdersRef.current = incomingList;
+              setDraftOrders(incomingList);
+              if (!window.location.pathname.startsWith('/order') && newlyAdded.length > 0) {
+                const first = newlyAdded[0];
+                const usr = currentUserRef.current;
+                if (!usr || usr.role === 'SUPERADMIN' || usr.outlet_id === first.outletId) {
+                  showToast(`Pesanan QR masuk: ${first.customerName} (Meja ${first.tableNumber})`, 'info');
+                }
+              }
             }
           } catch (err) {}
         }
@@ -303,14 +326,122 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     } catch (e) {}
   };
 
-  // Lightweight Realtime listener (DELETE sync + live draft_orders INSERT/UPDATE for QR orders)
+  const mergeIncomingDraftOrder = (incoming: DraftOrder, showNewToast: boolean = true) => {
+    const alreadyExists = draftOrdersRef.current.some(d => d.id === incoming.id);
+    if (alreadyExists) return;
+
+    const next = [incoming, ...draftOrdersRef.current];
+    draftOrdersRef.current = next;
+    setDraftOrders(next);
+    patchLocalStorageField({ draftOrders: next });
+
+    const usr = currentUserRef.current;
+    if (showNewToast && (!usr || usr.role === 'SUPERADMIN' || usr.outlet_id === incoming.outletId)) {
+      showToast(`Pesanan QR masuk: ${incoming.customerName} (Meja ${incoming.tableNumber})`, 'info');
+    }
+  };
+
+  // Ultra-lightweight draft sync: checks ONLY `id` column first (~2 bytes if unchanged)
+  const isRefreshingDraftsRef = useRef<boolean>(false);
+  const refreshDraftOrdersLightweight = async (showNewToast: boolean = true) => {
+    if (isPublicOrderRoute || isRefreshingDraftsRef.current) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+
+    isRefreshingDraftsRef.current = true;
+    try {
+      const { data: idRows, error: idErr } = await client
+        .from('draft_orders')
+        .select('id')
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (idErr || !idRows) return;
+
+      const remoteIds = idRows.map((r: any) => r.id).filter(Boolean);
+      const remoteSet = new Set(remoteIds);
+      const localSet = new Set(draftOrdersRef.current.map(d => d.id));
+
+      const missingIds = remoteIds.filter((id: string) => !localSet.has(id));
+      const hasRemovals = draftOrdersRef.current.some(d => !remoteSet.has(d.id));
+
+      if (missingIds.length === 0 && !hasRemovals) return;
+
+      let nextList = draftOrdersRef.current.filter(d => remoteSet.has(d.id));
+
+      if (missingIds.length > 0) {
+        const { data: newRows, error: fetchErr } = await client
+          .from('draft_orders')
+          .select('id, outlet_id, customer_name, table_number, items, total, created_at')
+          .in('id', missingIds)
+          .order('created_at', { ascending: false });
+
+        if (!fetchErr && newRows && newRows.length > 0) {
+          const mappedNew: DraftOrder[] = newRows.map((row: any) => ({
+            id: row.id,
+            outletId: row.outlet_id,
+            customerName: row.customer_name,
+            tableNumber: row.table_number,
+            items: Array.isArray(row.items) ? row.items : [],
+            total: Number(row.total) || 0,
+            createdAt: row.created_at || new Date().toISOString()
+          }));
+
+          const existingSet = new Set(nextList.map(d => d.id));
+          const trulyNew = mappedNew.filter(d => !existingSet.has(d.id));
+          nextList = [...trulyNew, ...nextList];
+
+          if (showNewToast && trulyNew.length > 0) {
+            const usr = currentUserRef.current;
+            const relevant = trulyNew.find(
+              d => !usr || usr.role === 'SUPERADMIN' || usr.outlet_id === d.outletId
+            );
+            if (relevant) {
+              showToast(
+                trulyNew.length > 1
+                  ? `${trulyNew.length} pesanan QR baru masuk ke Draft!`
+                  : `Pesanan QR masuk: ${relevant.customerName} (Meja ${relevant.tableNumber})`,
+                'info'
+              );
+            }
+          }
+        }
+      }
+
+      draftOrdersRef.current = nextList;
+      setDraftOrders(nextList);
+      patchLocalStorageField({ draftOrders: nextList });
+    } catch (e) {
+      // Ignore transient network errors silently
+    } finally {
+      isRefreshingDraftsRef.current = false;
+    }
+  };
+
+  // Lightweight Realtime listener (Broadcast + DB changes for live QR orders & deletes)
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/order')) return;
+    if (isPublicOrderRoute) return;
     const client = getSupabaseClient();
     if (!client || !isSupabaseConnected) return;
 
     const channel = client
       .channel('kodpen-db-deletes')
+      .on('broadcast', { event: 'new_qr_draft' }, (msg: any) => {
+        const row = msg?.payload;
+        if (!row || !row.id) return;
+        mergeIncomingDraftOrder(
+          {
+            id: row.id,
+            outletId: row.outletId || row.outlet_id,
+            customerName: row.customerName || row.customer_name,
+            tableNumber: row.tableNumber || row.table_number,
+            items: Array.isArray(row.items) ? row.items : [],
+            total: Number(row.total) || 0,
+            createdAt: row.createdAt || row.created_at || new Date().toISOString()
+          },
+          true
+        );
+      })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'transactions' }, (payload: any) => {
         const deletedId = payload?.old?.id;
         if (!deletedId) return;
@@ -368,27 +499,18 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'draft_orders' }, (payload: any) => {
         const row = payload?.new;
         if (!row || !row.id) return;
-        const incoming: DraftOrder = {
-          id: row.id,
-          outletId: row.outlet_id,
-          customerName: row.customer_name,
-          tableNumber: row.table_number,
-          items: Array.isArray(row.items) ? row.items : [],
-          total: Number(row.total) || 0,
-          createdAt: row.created_at || new Date().toISOString()
-        };
-        let isNew = false;
-        setDraftOrders(prev => {
-          if (prev.some(d => d.id === incoming.id)) return prev;
-          isNew = true;
-          const next = [incoming, ...prev];
-          patchLocalStorageField({ draftOrders: next });
-          return next;
-        });
-        const usr = currentUserRef.current;
-        if (isNew && (!usr || usr.role === 'SUPERADMIN' || usr.outlet_id === incoming.outletId)) {
-          showToast(`Pesanan QR masuk: ${incoming.customerName} (Meja ${incoming.tableNumber})`, 'info');
-        }
+        mergeIncomingDraftOrder(
+          {
+            id: row.id,
+            outletId: row.outlet_id,
+            customerName: row.customer_name,
+            tableNumber: row.table_number,
+            items: Array.isArray(row.items) ? row.items : [],
+            total: Number(row.total) || 0,
+            createdAt: row.created_at || new Date().toISOString()
+          },
+          true
+        );
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'draft_orders' }, (payload: any) => {
         const row = payload?.new;
@@ -485,12 +607,60 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
           return next;
         });
       })
-      .subscribe();
+      .subscribe((status: string) => {
+        realtimeReadyRef.current = status === 'SUBSCRIBED';
+      });
 
     return () => {
+      realtimeReadyRef.current = false;
       client.removeChannel(channel);
     };
-  }, [isSupabaseConnected]);
+  }, [isSupabaseConnected, isPublicOrderRoute]);
+
+  // Ultra-lightweight auto-refresh fallback (only when tab visible & POS logged in; checks ID-only)
+  useEffect(() => {
+    if (isPublicOrderRoute || !isSupabaseConnected || !currentUser) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      if (timer) clearTimeout(timer);
+      // 20s safety net if Realtime SUBSCRIBED, 5s fast lightweight check if Realtime inactive
+      const delayMs = realtimeReadyRef.current ? 20000 : 5000;
+      timer = setTimeout(async () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          await refreshDraftOrdersLightweight(true);
+        }
+        scheduleNext();
+      }, delayMs);
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        refreshDraftOrdersLightweight(true);
+        scheduleNext();
+      } else if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    // Initial check on POS entry & start smart timer
+    refreshDraftOrdersLightweight(false);
+    scheduleNext();
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [isSupabaseConnected, isPublicOrderRoute, currentUser?.id]);
 
   // Persist State Locally
   const saveStateLocally = (overrides?: Partial<{
@@ -559,7 +729,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         { data: sbUnits, error: unitErr },
         { data: sbCustomers, error: custErr }
       ] = await Promise.all([
-        client.from('outlets').select('id, code, name, address').order('id', { ascending: true }),
+        client.from('outlets').select('*').order('id', { ascending: true }),
         client.from('app_users').select('id, name, username, password, role, outlet_id, active'),
         client.from('products').select('*'),
         client.from('ingredients').select('id, name, category, unit, min_stock'),
@@ -597,12 +767,18 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
       const localPatch: any = {};
 
       if (!outletErr && sbOutlets && sbOutlets.length > 0) {
-        const mappedOutlets: Outlet[] = sbOutlets.map((o: any) => ({
-          id: o.id,
-          code: o.code || o.id,
-          name: o.name || 'Outlet',
-          address: o.address || ''
-        }));
+        const mappedOutlets: Outlet[] = sbOutlets.map((o: any) => {
+          const localMatch = outlets.find(lo => lo.id === o.id);
+          return {
+            id: o.id,
+            code: o.code || o.id,
+            name: o.name || 'Outlet',
+            address: o.address || '',
+            tables: Array.isArray(o.tables) && o.tables.length > 0
+              ? o.tables
+              : (localMatch?.tables && localMatch.tables.length > 0 ? localMatch.tables : DEFAULT_OUTLET_TABLES)
+          };
+        });
         setOutlets(mappedOutlets);
         localPatch.outlets = mappedOutlets;
       }
@@ -1308,6 +1484,28 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         });
         if (!error) {
           syncedToCloud = true;
+          // Push instant lightweight Realtime Broadcast so cashier POS receives without waiting
+          try {
+            const bChannel = client.channel('kodpen-db-deletes');
+            bChannel.subscribe((status: string) => {
+              if (status === 'SUBSCRIBED') {
+                bChannel
+                  .send({
+                    type: 'broadcast',
+                    event: 'new_qr_draft',
+                    payload: draftObj
+                  })
+                  .finally(() => {
+                    client.removeChannel(bChannel);
+                  });
+              }
+            });
+            setTimeout(() => {
+              try {
+                client.removeChannel(bChannel);
+              } catch (e) {}
+            }, 4000);
+          } catch (e) {}
         }
       } catch (e) {}
     }
@@ -2318,14 +2516,18 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const cleanName = data.name.trim();
     const cleanAddress = data.address.trim();
     const cleanCode = data.code.trim() || `O-${outlets.length + 1}`;
-    const isEdit = !!data.id && outlets.some(o => o.id === data.id);
+    const existingOutlet = data.id ? outlets.find(o => o.id === data.id) : undefined;
+    const isEdit = Boolean(existingOutlet);
     const outletId = isEdit ? (data.id as string) : `OUTLET_${Date.now()}`;
 
     const outletRecord: Outlet = {
       id: outletId,
       code: cleanCode,
       name: cleanName,
-      address: cleanAddress
+      address: cleanAddress,
+      tables: existingOutlet?.tables && existingOutlet.tables.length > 0
+        ? existingOutlet.tables
+        : DEFAULT_OUTLET_TABLES
     };
 
     const updatedOutlets = isEdit
@@ -2352,15 +2554,28 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     const client = getSupabaseClient();
     if (client) {
       try {
-        const { error } = await client.from('outlets').upsert(
+        let { error } = await client.from('outlets').upsert(
           {
             id: outletRecord.id,
             code: outletRecord.code,
             name: outletRecord.name,
-            address: outletRecord.address
+            address: outletRecord.address,
+            tables: outletRecord.tables
           },
           { onConflict: 'id' }
         );
+        if (error && /column|schema cache/i.test(error.message || '')) {
+          const retry = await client.from('outlets').upsert(
+            {
+              id: outletRecord.id,
+              code: outletRecord.code,
+              name: outletRecord.name,
+              address: outletRecord.address
+            },
+            { onConflict: 'id' }
+          );
+          error = retry.error;
+        }
         if (error) {
           showToast(`Outlet disimpan lokal, gagal sync Supabase: ${error.message}`, 'warning');
           return;
@@ -2372,6 +2587,27 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
     }
 
     showToast(`Outlet "${cleanName}" berhasil disimpan!`, 'success');
+  };
+
+  const handleSaveOutletTables = async (outletId: string, tables: string[]) => {
+    const cleanTables = Array.from(
+      new Set(tables.map(t => t.trim()).filter(Boolean))
+    );
+    const updatedOutlets = outlets.map(o =>
+      o.id === outletId ? { ...o, tables: cleanTables } : o
+    );
+    setOutlets(updatedOutlets);
+    saveStateLocally({ outlets: updatedOutlets });
+
+    const client = getSupabaseClient();
+    if (client) {
+      try {
+        await client
+          .from('outlets')
+          .update({ tables: cleanTables })
+          .eq('id', outletId);
+      } catch (e) {}
+    }
   };
 
   const handleAddIngredientCategory = async (cat: string) => {
@@ -2719,6 +2955,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         tableNumber,
         setTableNumber,
         handleSaveDraftOrder,
+        refreshDraftOrdersLightweight,
         submitCustomerDraftOrder,
         handleLoadDraftOrder,
         handleDeleteDraftOrder,
@@ -2746,6 +2983,7 @@ export function KodpenProvider({ children }: { children: ReactNode }) {
         handleToggleUserStatus,
         handleDeleteUser,
         handleSaveOutlet,
+        handleSaveOutletTables,
         handleLogout,
         authLoading,
         syncFromSupabase,

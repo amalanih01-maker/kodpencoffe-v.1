@@ -11,8 +11,11 @@ create table if not exists outlets (
     code text not null,
     name text not null,
     address text,
+    tables jsonb default '["1","2","3","4","5","6","7","8"]'::jsonb,
     created_at timestamp with time zone default now()
 );
+
+alter table outlets add column if not exists tables jsonb default '["1","2","3","4","5","6","7","8"]'::jsonb;
 
 insert into outlets (id, code, name, address) values
 ('OUTLET_1', 'O-1', 'Outlet 1 - Pusat', 'Jl. Jend. Sudirman No. 10, Pusat Kota'),

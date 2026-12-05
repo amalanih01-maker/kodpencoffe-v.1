@@ -44,6 +44,7 @@ export default function TransaksiPage() {
     tableNumber,
     setTableNumber,
     handleSaveDraftOrder,
+    refreshDraftOrdersLightweight,
     handleLoadDraftOrder,
     handleDeleteDraftOrder,
     activeOutletId,
@@ -148,7 +149,10 @@ export default function TransaksiPage() {
     <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col animate-in fade-in duration-200">
       <PosNavbar
         onOpenHistory={() => setIsHistoryOpen(true)}
-        onOpenDrafts={() => setIsDraftModalOpen(true)}
+        onOpenDrafts={() => {
+          setIsDraftModalOpen(true);
+          refreshDraftOrdersLightweight(false);
+        }}
       />
 
       {/* MAIN 2-COLUMN POS WORKSPACE (KERANJANG TETAP DI KANAN) */}
